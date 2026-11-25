@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.local
+
+# Database
+*.db
+*.db-journal
+
+# Generated
+src/generated/
+
+# Build
+dist/
+
+# OS
+.DS_Store
+Thumbs.db

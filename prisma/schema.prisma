@@ -1,23 +1,22 @@
 // Générateur client à créer
 generator client {
-    provider = "prisma-client-js"
+    provider = "prisma-client"
+    output   = "../src/generated/prisma"
 }
 
 // La base de données qu'on va utiliser, la source de données
 datasource db {
     provider = "sqlite"
-    url      = env("DB_URL") // On récupère depuis env l'url de la BDD
 }
 
 // Place aux models :
 model User {
-    id           Int      @id @default(autoincrement()) // Incrémentation automatique
-    email        String   @unique
-    name         String
+    ID Int @id @default (autoincrement()) // Incrémentation automatique
+    email String @unique
+    name String 
     passwordHash String
-    role         Role     @default(CUSTOMER) // De type Role et par défaut un user = client
-    createdAt    DateTime @default(now())
-    orders       Order[]  // Un user possède une liste de commandes
+    role Role @default(CUSTOMER) // De type Role et par défaut un user = client
+    createdAt DateTime
 }
 
 // Les 3 roles possibles pour un user :
@@ -25,72 +24,4 @@ enum Role {
     CUSTOMER // Default
     STAFF
     ADMIN
-}
-
-model Category {
-    id       Int    @id @default(autoincrement())
-    name     String @unique
-    position Int
-    dishes   Dish[]
-}
-
-model Allergen {
-    id     Int    @id @default(autoincrement())
-    code   String @unique // Comme le gluten
-    label  String // Nom du truc d'allergie
-    dishes Dish[]
-}
-
-model Dish {
-    id          Int         @id @default(autoincrement())
-    name        String      @unique
-    description String?
-    priceCents  Int
-    available   Boolean     @default(true)
-    // stock à ajouter au palier 2
-    // imageUrl à ajouter au palier 3
-    categoryId  Int         // Référence à id de la table Category
-    category    Category    @relation(fields: [categoryId], references: [id]) // Lien avec la table Category
-    allergens   Allergen[]
-    orderItems  OrderItem[] // Réf table jointure
-}
-
-model Order {
-    id            Int           @id @default(autoincrement())
-    status        OrderStatus   @default(PENDING)
-    paymentStatus PaymentStatus @default(PENDING) // Palier 4
-    note          String?
-    totalCents    Int
-    createdAt     DateTime      @default(now())
-    updatedAt     DateTime      @updatedAt
-    userId        Int           // Clé étrangère liée à la table User
-    user          User          @relation(fields: [userId], references: [id]) // Lien avec la table User
-    orderItems    OrderItem[]   // Réf table jointure
-}
-
-enum OrderStatus {
-    PENDING   // Commande créée (en attente de validation / paiement)
-    CONFIRMED // Validée (prête à être traitée en cuisine/entrepôt)
-    PREPARING // En cours de préparation
-    READY     // Prête (pour retrait) ou en cours de livraison
-    DELIVERED // Livrée / Récupérée par le client
-    CANCELLED // Annulée
-}
-
-enum PaymentStatus {
-    PENDING  // En attente de paiement
-    PAID     // Payée
-    FAILED   // Échec du paiement
-    REFUNDED // Remboursée
-}
-
-model OrderItem {
-    quantity       Int   // doit être >= 1
-    unitPriceCents Int   // prix figé au moment de la commande (en centimes, >= 0)
-    orderId        Int
-    order          Order @relation(fields: [orderId], references: [id]) // Référence à id de la table Order
-    dishId         Int
-    dish           Dish  @relation(fields: [dishId], references: [id]) // Référence à id de la table Dish
-
-    @@id([orderId, dishId])
 }

@@ -1,0 +1,45 @@
+{
+  "name": "la-roulotte-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kit du projet La Roulotte : front fourni, simulateur de paiement, recette automatique",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "studio": "prisma studio",
+    "dev": "tsx watch src/app.ts",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "front": "node front/serve.mjs",
+    "paiement": "node pay-sim/server.mjs",
+    "recette:1": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs",
+    "recette:2": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs recette/palier-2.test.mjs",
+    "recette:3": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs recette/palier-2.test.mjs recette/palier-3.test.mjs",
+    "recette:4": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs recette/palier-2.test.mjs recette/palier-3.test.mjs recette/palier-4.test.mjs"
+  },
+  "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "helmet": "^7.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.20.5",
+    "@types/supertest": "^7.2.1",
+    "prisma": "^7.10.1",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
