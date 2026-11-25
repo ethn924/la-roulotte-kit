@@ -16,7 +16,7 @@ model User {
     name String 
     passwordHash String
     role Role @default(CUSTOMER) // De type Role et par défaut un user = client
-    createdAt DateTime
+    createdAt DateTime @default(now())
 }
 
 // Les 3 roles possibles pour un user :
