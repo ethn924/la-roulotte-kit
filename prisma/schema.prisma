@@ -1,0 +1,27 @@
+// Générateur client à créer
+generator client {
+    provider = "prisma-client.js"
+}
+
+// La base de données qu'on va utiliser, la source de données
+datasource db {
+    provider = "sqlite"
+    url = env(DB_URL) // On récupère depuis env l'url de la BDD
+}
+
+// Place aux models :
+model User {
+    ID Int @id @default (autoincrement()) // Incrémentation automatique
+    email String @unique
+    name String 
+    passwordHash String
+    role Role @default(CUSTOMER) // De type Role et par défaut un user = client
+    createdAt DateTime
+}
+
+// Les 3 roles possibles pour un user :
+enum Role {
+    CUSTOMER // Default
+    STAFF
+    ADMIN
+}
