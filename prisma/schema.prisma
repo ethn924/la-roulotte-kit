@@ -1,27 +1,100 @@
-// Générateur client à créer
+// Schéma Prisma — La Roulotte (adapté au contrat openapi.yaml)
+
 generator client {
-    provider = "prisma-client"
-    output   = "../src/generated/prisma"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
-// La base de données qu'on va utiliser, la source de données
 datasource db {
-    provider = "sqlite"
+  provider = "sqlite"
 }
 
-// Place aux models :
 model User {
-    ID Int @id @default (autoincrement()) // Incrémentation automatique
-    email String @unique
-    name String 
-    passwordHash String
-    role Role @default(CUSTOMER) // De type Role et par défaut un user = client
-    createdAt DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  orders       Order[]
 }
 
-// Les 3 roles possibles pour un user :
 enum Role {
-    CUSTOMER // Default
-    STAFF
-    ADMIN
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+model Category {
+  id       Int    @id @default(autoincrement())
+  name     String @unique
+  position Int
+  dishes   Dish[]
+}
+
+model Allergen {
+  id     Int    @id @default(autoincrement())
+  code   String @unique
+  label  String
+  dishes DishDishAllergen[]
+}
+
+model Dish {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique
+  description String    @default("")
+  priceCents  Int
+  available   Boolean   @default(true)
+  stock       Int?
+  imageUrl    String?
+  categoryId  Int
+  category    Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  allergens   DishDishAllergen[]
+  orderItems  OrderItem[]
+}
+
+model DishDishAllergen {
+  dishId     Int
+  allergenId Int
+  dish       Dish      @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  allergen   Allergen  @relation(fields: [allergenId], references: [id], onDelete: Cascade)
+
+  @@id([dishId, allergenId])
+}
+
+model Order {
+  id            Int          @id @default(autoincrement())
+  status        OrderStatus  @default(RECEIVED)
+  note          String?
+  totalCents    Int
+  paymentStatus PaymentStatus @default(UNPAID)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  userId        Int
+  user          User         @relation(fields: [userId], references: [id])
+  items         OrderItem[]
+}
+
+enum OrderStatus {
+  RECEIVED
+  PREPARING
+  READY
+  PICKED_UP
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
+model OrderItem {
+  orderId        Int
+  dishId         Int
+  quantity       Int
+  unitPriceCents Int
+  order          Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish           Dish  @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, dishId])
 }
