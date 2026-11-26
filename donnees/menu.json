@@ -1,0 +1,248 @@
+{
+  "users": [
+    {
+      "email": "admin@roulotte.test",
+      "name": "Alex Admin",
+      "role": "ADMIN",
+      "password": "Admin123!"
+    },
+    {
+      "email": "cuisine@roulotte.test",
+      "name": "Camille Cuisine",
+      "role": "STAFF",
+      "password": "Cuisine123!"
+    },
+    {
+      "email": "client@roulotte.test",
+      "name": "Chris Client",
+      "role": "CUSTOMER",
+      "password": "Client123!"
+    }
+  ],
+  "categories": [
+    {
+      "name": "Burgers",
+      "position": 1
+    },
+    {
+      "name": "Veggie",
+      "position": 2
+    },
+    {
+      "name": "Accompagnements",
+      "position": 3
+    },
+    {
+      "name": "Desserts",
+      "position": 4
+    },
+    {
+      "name": "Boissons",
+      "position": 5
+    }
+  ],
+  "allergens": [
+    {
+      "code": "gluten",
+      "label": "Gluten"
+    },
+    {
+      "code": "crustaces",
+      "label": "Crustacés"
+    },
+    {
+      "code": "oeufs",
+      "label": "Œufs"
+    },
+    {
+      "code": "poisson",
+      "label": "Poisson"
+    },
+    {
+      "code": "arachides",
+      "label": "Arachides"
+    },
+    {
+      "code": "soja",
+      "label": "Soja"
+    },
+    {
+      "code": "lait",
+      "label": "Lait"
+    },
+    {
+      "code": "fruits_a_coque",
+      "label": "Fruits à coque"
+    },
+    {
+      "code": "celeri",
+      "label": "Céleri"
+    },
+    {
+      "code": "moutarde",
+      "label": "Moutarde"
+    },
+    {
+      "code": "sesame",
+      "label": "Sésame"
+    },
+    {
+      "code": "sulfites",
+      "label": "Sulfites"
+    },
+    {
+      "code": "lupin",
+      "label": "Lupin"
+    },
+    {
+      "code": "mollusques",
+      "label": "Mollusques"
+    }
+  ],
+  "dishes": [
+    {
+      "name": "Le Classique",
+      "description": "Steak haché, cheddar, salade, tomate, oignon, cornichons, sauce maison",
+      "priceCents": 1250,
+      "available": true,
+      "stock": null,
+      "category": "Burgers",
+      "allergens": ["gluten", "lait", "oeufs", "moutarde"]
+    },
+    {
+      "name": "Le Bacon Cheese",
+      "description": "Steak haché, cheddar, bacon croustillant, oignon caramélisé, sauce BBQ",
+      "priceCents": 1450,
+      "available": true,
+      "stock": null,
+      "category": "Burgers",
+      "allergens": ["gluten", "lait", "moutarde"]
+    },
+    {
+      "name": "Le Veggie",
+      "description": "Galette de pois chiches, halloumi grillé, roquette, tomates séchées, houmous",
+      "priceCents": 1300,
+      "available": true,
+      "stock": null,
+      "category": "Veggie",
+      "allergens": ["gluten", "lait", "sesame"]
+    },
+    {
+      "name": "Le Burger du mois",
+      "description": "La recette surprise du chef (revient bientôt)",
+      "priceCents": 1450,
+      "available": false,
+      "stock": null,
+      "category": "Burgers",
+      "allergens": ["gluten", "lait"]
+    },
+    {
+      "name": "Frites maison",
+      "description": "Pommes de terre fraîches, double cuisson",
+      "priceCents": 400,
+      "available": true,
+      "stock": null,
+      "category": "Accompagnements",
+      "allergens": []
+    },
+    {
+      "name": "Patates douces frites",
+      "description": "Patates douces, épices cajun",
+      "priceCents": 450,
+      "available": true,
+      "stock": null,
+      "category": "Accompagnements",
+      "allergens": []
+    },
+    {
+      "name": "Salade verte",
+      "description": "Mélange de jeunes pousses, vinaigrette balsamique",
+      "priceCents": 350,
+      "available": true,
+      "stock": null,
+      "category": "Accompagnements",
+      "allergens": ["moutarde", "sulfites"]
+    },
+    {
+      "name": "Onion rings",
+      "description": "Oignons panés, sauce ranch",
+      "priceCents": 400,
+      "available": true,
+      "stock": null,
+      "category": "Accompagnements",
+      "allergens": ["gluten", "oeufs", "lait"]
+    },
+    {
+      "name": "Moelleux au chocolat",
+      "description": "Cœur fondant, glace vanille",
+      "priceCents": 550,
+      "available": true,
+      "stock": null,
+      "category": "Desserts",
+      "allergens": ["gluten", "oeufs", "lait"]
+    },
+    {
+      "name": "Tarte tatin",
+      "description": "Pommes caramélisées, pâte feuilletée, crème fraîche",
+      "priceCents": 500,
+      "available": true,
+      "stock": null,
+      "category": "Desserts",
+      "allergens": ["gluten", "lait"]
+    },
+    {
+      "name": "Coca-Cola",
+      "description": "33 cl",
+      "priceCents": 250,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": []
+    },
+    {
+      "name": "Coca-Cola Zéro",
+      "description": "33 cl",
+      "priceCents": 250,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": []
+    },
+    {
+      "name": "Jus d'orange",
+      "description": "25 cl, pressé le matin",
+      "priceCents": 300,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": []
+    },
+    {
+      "name": "Eau plate",
+      "description": "50 cl",
+      "priceCents": 150,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": []
+    },
+    {
+      "name": "Eau gazeuse",
+      "description": "50 cl",
+      "priceCents": 150,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": []
+    },
+    {
+      "name": "Bière artisanale",
+      "description": "33 cl, brasserie locale",
+      "priceCents": 500,
+      "available": true,
+      "stock": null,
+      "category": "Boissons",
+      "allergens": ["gluten"]
+    }
+  ]
+}

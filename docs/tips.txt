@@ -1,0 +1,14 @@
+Pour recharger user = npx prisma db seed
+Nourrir la bdd = npm run seed
+Lancer API = npm run dev
+Lancer front = npm run front
+
+SQLite supporte pas de rename ça veut dire faut forcer avec npx prisma db push si je veux forcer schéma
+
+Jamais de type any avec TypeScript
+
+Repository = requêtes bdd
+Controller = traitement des req/res
+Service = La logique métier
+
+routes = branchement, combinaison URL --> Méthode controller

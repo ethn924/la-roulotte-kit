@@ -1,0 +1,311 @@
+// ============================================
+// COUCHE DONNÉES — IMPLÉMENTATION PRISMA
+// ============================================
+// Seul fichier qui importe PrismaClient et fait des requêtes BDD
+// Implémente les interfaces (repository.ts)
+// Reçoit PrismaClient via constructeur (injection de dépendance)
+// ============================================
+
+import { PrismaClient } from "../generated/prisma/client.js";
+import {
+    CategoryRepository,
+    Category,
+    AllergenRepository,
+    Allergen,
+    DishRepository,
+    Dish,
+    DishFilters,
+    PaginatedDishes,
+    OrderRepository,
+    Order,
+    OrderFilters,
+    PaginatedOrders,
+} from "./repository.js";
+
+// --- Category ---
+/** Implémentation Prisma du repository des catégories */
+export class CategoryRepositoryPrisma implements CategoryRepository {
+    constructor(private prisma: PrismaClient) {}
+
+    /** Récupère toutes les catégories triées par position */
+    findAll = async (): Promise<Category[]> => {
+        const categories = await this.prisma.category.findMany({
+            orderBy: { position: "asc" },
+        });
+        return categories.map((c): Category => ({
+            id: c.id,
+            name: c.name,
+            position: c.position,
+        }));
+    };
+}
+
+// --- Allergen ---
+/** Implémentation Prisma du repository des allergènes */
+export class AllergenRepositoryPrisma implements AllergenRepository {
+    constructor(private prisma: PrismaClient) {}
+
+    /** Récupère tous les allergènes triés par code */
+    findAll = async (): Promise<Allergen[]> => {
+        const allergens = await this.prisma.allergen.findMany({
+            orderBy: { code: "asc" },
+        });
+        return allergens.map((a): Allergen => ({
+            id: a.id,
+            code: a.code,
+            label: a.label,
+        }));
+    };
+}
+
+// --- Dish ---
+/** Implémentation Prisma du repository des plats */
+export class DishRepositoryPrisma implements DishRepository {
+    constructor(private prisma: PrismaClient) {}
+
+    /**
+     * Recherche paginée de plats avec filtres
+     * Note: le filtre texte 'q' est appliqué en JavaScript car Prisma/SQLite
+     * ne gère pas bien le mode "insensitive" sur toutes les versions
+     */
+    findAll = async (filters: DishFilters): Promise<PaginatedDishes> => {
+        const { categoryId, available, allergenFree, q, page, pageSize } = filters;
+
+        // Construction de la clause WHERE Prisma
+        const where: any = {};
+
+        if (categoryId !== undefined) {
+            where.categoryId = categoryId;
+        }
+        if (available !== undefined) {
+            where.available = available;
+        }
+        // Filtre allergènes : exclure les plats qui ont l'un de ces allergènes
+        if (allergenFree && allergenFree.length > 0) {
+            where.allergens = {
+                none: {
+                    allergen: {
+                        code: { in: allergenFree },
+                    },
+                },
+            };
+        }
+
+        // Requête paginée avec jointures catégorie + allergènes
+        const [items, total] = await Promise.all([
+            this.prisma.dish.findMany({
+                where,
+                include: {
+                    category: true,
+                    allergens: { include: { allergen: true } },
+                },
+                orderBy: [{ category: { position: "asc" } }, { name: "asc" }],
+                skip: (page - 1) * pageSize,
+                take: pageSize,
+            }),
+            this.prisma.dish.count({ where }),
+        ]);
+
+        // Filtrage par terme de recherche (insensible à la casse) en JavaScript
+        let filteredItems = items;
+        if (q) {
+            const searchLower = q.toLowerCase();
+            filteredItems = items.filter((d) => d.name.toLowerCase().includes(searchLower));
+        }
+
+        // Mapping vers le type de sortie (DTO)
+        return {
+            items: filteredItems.map((d): Dish => ({
+                id: d.id,
+                name: d.name,
+                description: d.description,
+                priceCents: d.priceCents,
+                available: d.available,
+                stock: d.stock,
+                imageUrl: d.imageUrl,
+                category: { id: d.category.id, name: d.category.name },
+                allergens: d.allergens.map((da) => ({
+                    code: da.allergen.code,
+                    label: da.allergen.label,
+                })),
+            })),
+            total: q ? filteredItems.length : total,
+            page,
+            pageSize,
+        };
+    };
+
+    /** Récupère un plat par son ID avec ses relations */
+    findById = async (id: number): Promise<Dish | null> => {
+        const d = await this.prisma.dish.findUnique({
+            where: { id },
+            include: {
+                category: true,
+                allergens: { include: { allergen: true } },
+            },
+        });
+        if (!d) return null;
+        return {
+            id: d.id,
+            name: d.name,
+            description: d.description,
+            priceCents: d.priceCents,
+            available: d.available,
+            stock: d.stock,
+            imageUrl: d.imageUrl,
+            category: { id: d.category.id, name: d.category.name },
+            allergens: d.allergens.map((da) => ({
+                code: da.allergen.code,
+                label: da.allergen.label,
+            })),
+        };
+    };
+}
+
+// --- Order ---
+/** Implémentation Prisma du repository des commandes */
+export class OrderRepositoryPrisma implements OrderRepository {
+    constructor(private prisma: PrismaClient) {}
+
+    /**
+     * Crée une commande avec ses lignes
+     * Vérifie la dispo des plats et calcule le total côté serveur
+     */
+    create = async (
+        userId: number,
+        items: { dishId: number; quantity: number }[],
+        note: string | undefined
+    ): Promise<Order> => {
+        // Récupérer les plats concernés pour vérifier dispo et prix
+        const dishIds = items.map((i) => i.dishId);
+        const dishes = await this.prisma.dish.findMany({
+            where: { id: { in: dishIds } },
+        });
+
+        // Vérifier dispo et existence
+        const unavailable: { dishId: number; reason: string }[] = [];
+        for (const item of items) {
+            const dish = dishes.find((d) => d.id === item.dishId);
+            if (!dish) {
+                unavailable.push({ dishId: item.dishId, reason: "NOT_FOUND" });
+            } else if (!dish.available) {
+                unavailable.push({ dishId: item.dishId, reason: "UNAVAILABLE" });
+            }
+        }
+        if (unavailable.length > 0) {
+            const err = new Error("Dish unavailable") as Error & {
+                code: string;
+                details: { dishId: number; reason: string }[];
+            };
+            err.code = "DISH_UNAVAILABLE";
+            err.details = unavailable;
+            throw err;
+        }
+
+        // Calculer le total côté serveur (prix du moment)
+        const totalCents = items.reduce((sum, item) => {
+            const dish = dishes.find((d) => d.id === item.dishId)!;
+            return sum + dish.priceCents * item.quantity;
+        }, 0);
+
+        // Création en base avec items imbriqués
+        const order = await this.prisma.order.create({
+            data: {
+                userId,
+                status: "RECEIVED",
+                note,
+                totalCents,
+                items: {
+                    create: items.map((item) => {
+                        const dish = dishes.find((d) => d.id === item.dishId)!;
+                        return {
+                            dishId: item.dishId,
+                            quantity: item.quantity,
+                            unitPriceCents: dish.priceCents,
+                        };
+                    }),
+                },
+            },
+            include: {
+                items: { include: { dish: true } },
+                user: true,
+            },
+        });
+
+        return this.mapOrder(order);
+    };
+
+    /**
+     * Liste paginée des commandes
+     * Filtre par utilisateur (client = ses commandes, staff = toutes)
+     * Supporte filtre par statut et tri par date
+     */
+    findAll = async (
+        userId: number,
+        isStaff: boolean,
+        filters: OrderFilters
+    ): Promise<PaginatedOrders> => {
+        const { status, sort, page, pageSize } = filters;
+
+        // Construire la clause WHERE selon le rôle
+        const where: any = isStaff ? {} : { userId };
+        if (status && status.length > 0) {
+            where.status = { in: status };
+        }
+
+        // Tri : asc si sort="createdAt", sinon desc (plus récentes d'abord)
+        const orderBy = sort === "createdAt" ? { createdAt: "asc" as const } : { createdAt: "desc" as const };
+
+        const [items, total] = await Promise.all([
+            this.prisma.order.findMany({
+                where,
+                include: { items: { include: { dish: true } }, user: true },
+                orderBy,
+                skip: (page - 1) * pageSize,
+                take: pageSize,
+            }),
+            this.prisma.order.count({ where }),
+        ]);
+
+        return {
+            items: items.map(this.mapOrder),
+            total,
+            page,
+            pageSize,
+        };
+    };
+
+    /**
+     * Récupère une commande par ID
+     * Vérifie les droits : client = ses commandes, staff = toutes
+     */
+    findById = async (id: number, userId: number, isStaff: boolean): Promise<Order | null> => {
+        const order = await this.prisma.order.findUnique({
+            where: { id },
+            include: { items: { include: { dish: true } }, user: true },
+        });
+        if (!order) return null;
+        // Vérification d'autorisation
+        if (!isStaff && order.userId !== userId) return null;
+        return this.mapOrder(order);
+    };
+
+    /** Mappe un ordre Prisma (avec relations) vers le type Order de sortie */
+    private mapOrder = (o: any): Order => ({
+        id: o.id,
+        status: o.status,
+        note: o.note,
+        totalCents: o.totalCents,
+        createdAt: o.createdAt.toISOString(),
+        updatedAt: o.updatedAt.toISOString(),
+        customer: { id: o.user.id, name: o.user.name },
+        items: o.items.map((item: any) => ({
+            dishId: item.dishId,
+            name: item.dish.name,
+            quantity: item.quantity,
+            unitPriceCents: item.unitPriceCents,
+            lineTotalCents: item.unitPriceCents * item.quantity,
+        })),
+        paymentStatus: o.paymentStatus,
+    });
+}

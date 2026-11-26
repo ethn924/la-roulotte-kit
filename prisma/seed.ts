@@ -3,13 +3,22 @@ import { PrismaClient } from "../src/generated/prisma/client.js";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { hashPassword } from "../fourni/auth/crypto.js";
+import { hashPassword } from "../src/fourni/auth/crypto.js";
 
 const adapter = new PrismaBetterSqlite3({ url: process.env.DB_URL ?? "file:./dev.db" });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
   const menu = JSON.parse(readFileSync(resolve("donnees/menu.json"), "utf-8"));
+
+  // Nettoyer les tables qui ne font pas partie du seed (pour éviter les données orphelines)
+  await prisma.dishDishAllergen.deleteMany();
+  await prisma.orderItem.deleteMany();
+  await prisma.order.deleteMany();
+  await prisma.dish.deleteMany();
+  await prisma.allergen.deleteMany();
+  await prisma.category.deleteMany();
+  await prisma.user.deleteMany();
 
   // Seed users
   for (const u of menu.users) {
