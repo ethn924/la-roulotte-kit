@@ -1,14 +1,319 @@
-Pour recharger user = npx prisma db seed
-Nourrir la bdd = npm run seed
-Lancer API = npm run dev
-Lancer front = npm run front
+# La Roulotte — Documentation Technique Complète
 
-SQLite supporte pas de rename ça veut dire faut forcer avec npx prisma db push si je veux forcer schéma
+## Architecture Globale
 
-Jamais de type any avec TypeScript
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        EXPRESS APP                              │
+├─────────────────────────────────────────────────────────────────┤
+│  installSecurity()  →  /auth (fourni)  →  router principal     │
+│       (Helmet,                                                    │
+│        CORS,                                                      │
+│        rate-limit,                                                │
+│        body limit)                                                │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     CONTAINER (Composition Root)                │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐             │
+│  │  Prisma     │  │ Repositories│  │  Services   │             │
+│  │  Client     │◄─┤  (Prisma)   │◄─┤  (Métier)   │             │
+│  │  (Singleton)│  │             │  │             │             │
+│  └─────────────┘  └─────────────┘  └──────┬──────┘             │
+│                                            │                    │
+│  ┌─────────────┐  ┌─────────────┐         │                    │
+│  │ Controllers │──┤    Auth     │         │                    │
+│  │  (HTTP)     │  │  (fourni)   │         │                    │
+│  └─────────────┘  └─────────────┘         │                    │
+│         │                                  │                    │
+│         ▼                                  ▼                    │
+│  ┌─────────────────────────────────────────────────────┐       │
+│  │                    ROUTES                          │       │
+│  │  /health  /categories  /allergens  /dishes  /orders │       │
+│  └─────────────────────────────────────────────────────┘       │
+└─────────────────────────────────────────────────────────────────┘
+```
 
-Repository = requêtes bdd
-Controller = traitement des req/res
-Service = La logique métier
+---
 
-routes = branchement, combinaison URL --> Méthode controller
+## Couches (Clean Architecture simplifiée)
+
+### 1. Repository — Couche Données (`src/menu/repository.prisma.ts`)
+- **Seul fichier** qui importe `PrismaClient`
+- Implémente les interfaces de `repository.ts`
+- Reçoit `PrismaClient` par injection (constructeur)
+- **Pas de logique métier** — juste des requêtes BDD
+- Mappe les modèles Prisma vers les types DTO de sortie
+
+### 2. Service — Logique Métier (`src/menu/service.ts`)
+- **NE connaît NI Express (req/res) NI Prisma**
+- Reçoit les Repositories par injection (constructeur)
+- Contient : validation, règles de gestion, calculs, tri, filtres
+- Exemples : validation quantité 1-10, pas de doublons, calcul total côté serveur
+
+### 3. Controller — Couche HTTP (`src/menu/controller.ts`)
+- Reçoit `(req, res)` Express
+- Extrait params/query/body
+- Appelle le Service
+- Gère erreurs HTTP (400, 401, 404, 422, 500)
+- Format erreur imposé : `{ error: { code, message, details? } }`
+
+### 4. Routes — Branchement (`src/menu/routes.ts`)
+- Monte les endpoints sur un `Router` Express
+- Applique middleware d'auth (`requireAuth`) sur `/orders*`
+- Exporte `menuRouter` utilisé dans `container.ts`
+
+---
+
+## Flux d'une Requête
+
+```
+GET /dishes?category=2&page=1&pageSize=10
+        │
+        ▼
+┌───────────────────────┐
+│  Express Router       │  (routes.ts → menuRouter.get("/dishes"))
+└───────────┬───────────┘
+            ▼
+┌───────────────────────┐
+│  DishController.getAll│  (controller.ts)
+│  - parse query params │
+│  - valide page/pageSize│
+│  - construit filters  │
+└───────────┬───────────┘
+            ▼
+┌───────────────────────┐
+│  DishService.getAll   │  (service.ts)
+│  - normalise filtres  │
+│  - appelle repo       │
+└───────────┬───────────┘
+            ▼
+┌───────────────────────┐
+│ DishRepository.findAll│  (repository.prisma.ts)
+│  - requête Prisma     │
+│  - mappe vers DTO     │
+└───────────┬───────────┘
+            ▼
+      JSON Response
+```
+
+---
+
+## Commandes Utiles
+
+| Commande | Description |
+|----------|-------------|
+| `npm run dev` | Lance l'API (tsx watch) sur port 3000 |
+| `npm run front` | Lance le front (serve.mjs) sur port 5173 |
+| `npm run seed` | Réinitialise et peuple la BDD (cleanup + insert) |
+| `npx prisma db seed` | Équivalent à `npm run seed` |
+| `npx prisma db push` | Force le schéma en BDD (SQLite ne supporte pas `migrate` pour renommage) |
+| `npx prisma generate` | Régénère le client Prisma après modification schema |
+| `npm run recette:1` | Lance la suite de tests Palier 1 |
+| `npx tsc --noEmit` | Vérification TypeScript sans compilation |
+
+---
+
+## Modèle de Données (Prisma Schema)
+
+```
+User ◄────────────── Order ◄────────── OrderItem ──► Dish
+  │                   │                    │            │
+  │                   │                    │            ▼
+  │                   │                    │        DishCategory
+  │                   │                    │            │
+  │                   │                    │            ▼
+  │                   │                    │      DishAllergen ◄── Allergen
+  │                   │                    │            │
+  └───────────────────┴────────────────────┴────────────┘
+        (auth)              (commandes)        (menu)
+```
+
+**Enums importants :**
+- `OrderStatus`: RECEIVED → PREPARING → READY → PICKED_UP | CANCELLED
+- `PaymentStatus`: UNPAID | PAID
+- `Role`: CUSTOMER | STAFF | ADMIN
+
+---
+
+## Règles Métier Clés
+
+### Commandes (`OrderService.create`)
+1. **Au moins 1 plat** — tableau `items` non vide
+2. **Quantité 1-10** par ligne
+3. **Pas de doublons** — un même `dishId` une seule fois
+4. **Prix calculé côté serveur** — le client ne peut pas envoyer `unitPriceCents` (rejeté 400)
+5. **Vérification dispo** — plat doit exister ET `available=true` (sinon 422 DISH_UNAVAILABLE)
+6. **Total = Σ(qty × prix_actuel)** — prix figés au moment de la commande
+
+### Filtrage Plats (`DishService.getAll`)
+- `category` : ID catégorie
+- `available` : true/false
+- `allergenFree` : codes séparés par virgules (ex: `gluten,lait`)
+- `q` : recherche textuelle insensible à la casse dans le nom
+- Tri : par `category.position` puis `name`
+- Pagination : `page` (défaut 1), `pageSize` (défaut 20, max 50)
+
+### Visibilité Commandes
+- **Client (CUSTOMER)** : voit seulement SES commandes (`userId = son id`)
+- **Staff (STAFF/ADMIN)** : voit TOUTES les commandes
+- **GET /orders/:id** : 404 si commande n'existe pas OU n'appartient pas au client (sauf staff)
+
+---
+
+## Authentification (Module Fourni)
+
+**Fichiers fournis (ne pas modifier) :** `src/fourni/auth/*`
+
+**Intégration dans `container.ts` :**
+```typescript
+const auth = createAuth({
+    users: userRepo,      // Notre UserRepository implémente AuthUserStore
+    jwtSecret,
+    jwtExpiresIn,
+});
+```
+
+**Endpoints fournis :**
+- `POST /auth/register` — inscription (rôle CUSTOMER forcé)
+- `POST /auth/login` — connexion → `{ token, user }`
+- `GET /auth/me` — utilisateur courant (nécessite Bearer token)
+
+**Middleware protection :**
+```typescript
+const authMiddleware = (req, res, next) => container.auth.requireAuth(req, res, next);
+menuRouter.post("/orders", authMiddleware, ...);
+```
+
+---
+
+## Gestion d'Erreurs — Format Imposé
+
+```json
+// Succès
+{ "status": "ok" }
+
+// Erreur
+{
+  "error": {
+    "code": "VALIDATION_ERROR|NOT_FOUND|UNAUTHORIZED|DISH_UNAVAILABLE|INTERNAL_ERROR|CONFLICT|PAYLOAD_TOO_LARGE|INVALID_JSON|TOO_MANY_REQUESTS",
+    "message": "Description lisible",
+    "details": [ { "path": "champ", "message": "détail" } ]  // optionnel
+  }
+}
+```
+
+**Codes HTTP :**
+- 200 OK
+- 201 Created (+ header `Location`)
+- 400 VALIDATION_ERROR / INVALID_JSON
+- 401 UNAUTHORIZED
+- 404 NOT_FOUND
+- 409 CONFLICT (email déjà utilisé)
+- 413 PAYLOAD_TOO_LARGE (>100KB)
+- 422 DISH_UNAVAILABLE
+- 429 TOO_MANY_REQUESTS (rate limit login)
+- 500 INTERNAL_ERROR
+
+---
+
+## Points d'Attention / Pièges Connus
+
+| Sujet | Piège | Solution |
+|-------|-------|----------|
+| **SQLite + Prisma 7.10** | Nécessite adapter `PrismaBetterSqlite3` | `new PrismaClient({ adapter })` dans container |
+| **SQLite** | Pas de `RENAME COLUMN` | `npx prisma db push` au lieu de migrate |
+| **Ternaires `??`** | Interdits dans notre code | Utiliser `if/else` explicites |
+| **Type `any`** | Interdit | Typer explicitement ou `unknown` |
+| **Champs inconnus** | Doivent être rejetés (400) | Zod `.strict()` sur schémas d'entrée |
+| **Pagination** | `page=0` ou `pageSize>50` refusés | Validation dans controller |
+| **Auth** | Token dans header `Authorization: Bearer <token>` | Middleware `requireAuth` fourni |
+| **CORS** | Front sur 5173, API sur 3000 | `CORS_ORIGIN=http://localhost:5173` dans .env |
+
+---
+
+## Fichiers Clés à Connaître
+
+```
+src/
+├── app.ts                    # Point d'entrée Express, middleware chain
+├── container.ts              # Composition Root — TOUT s'instancie ici
+├── routes.ts                 # Router principal (+ health + 404)
+├── menu/
+│   ├── repository.ts         # Interfaces + Types (CONTRAT)
+│   ├── repository.prisma.ts  # Implémentation Prisma (SEUL fichier Prisma)
+│   ├── service.ts            # Logique métier pure
+│   ├── controller.ts         # HTTP handlers
+│   └── routes.ts             # Endpoints menu + auth middleware
+├── users/
+│   └── UserRepository.ts     # Implémente AuthUserStore pour auth fourni
+└── fourni/auth/              # Module auth fourni (NE PAS MODIFIER)
+```
+
+---
+
+## Tests — Ce qui est vérifié (37 tests)
+
+- **Socle technique** : health, 404, JSON invalide, CORS, Helmet, rate-limit
+- **Auth fournie** : headers sécurité, payload trop gros, rate-limit login, connexions réussies
+- **Carte** : categories, allergens, dishes (pagination, tri, filtres category/available/allergenFree/q, byId)
+- **Comptes** : register (201, 409, champ inconnu, validation), login (token, rôles seed, 401), /auth/me
+- **Commandes** : POST (401, 201, prix rejeté, validation, dispo), GET (propres, filtre status, byId droits)
+
+---
+
+## Pour Développer / Étendre
+
+### Ajouter un nouvel endpoint
+1. Ajouter types dans `repository.ts`
+2. Ajouter méthode dans interface `XxxRepository`
+3. Implémenter dans `repository.prisma.ts`
+4. Ajouter logique dans `service.ts`
+5. Ajouter handler dans `controller.ts`
+6. Ajouter route dans `menu/routes.ts` (ou nouveau router)
+
+### Modifier la BDD
+1. Modifier `prisma/schema.prisma`
+2. `npx prisma db push` (SQLite) ou `npx prisma migrate dev`
+3. `npx prisma generate`
+4. Mettre à jour `repository.prisma.ts` si mapping change
+5. `npm run seed` pour tester
+
+---
+
+## Variables d'Environnement (.env)
+
+```env
+DB_URL="file:./dev.db"           # SQLite local
+JWT_SECRET="secret-min-16-chars" # Obligatoire, min 16 caractères
+JWT_EXPIRES_IN="2h"              # Optionnel, défaut 2h
+CORS_ORIGIN="http://localhost:5173"  # Optionnel, défaut front local
+PORT=3000                        # Optionnel, défaut 3000
+```
+
+---
+
+## Rappel : Structure des DTO de Sortie
+
+```typescript
+// Category
+{ id, name, position }
+
+// Allergen
+{ id, code, label }
+
+// Dish
+{ id, name, description, priceCents, available, stock, imageUrl,
+  category: { id, name },
+  allergens: [{ code, label }] }
+
+// Order
+{ id, status, note, totalCents, createdAt, updatedAt,
+  customer: { id, name },
+  items: [{ dishId, name, quantity, unitPriceCents, lineTotalCents }],
+  paymentStatus }
+
+// Paginated
+{ items: T[], total, page, pageSize }
+```
