@@ -1,5 +1,11 @@
 # La_Roulotte-Projet_BackEnd-Sup_de_Vinci
 
+## Après présentation
+
+- **Palier 2 terminé** : modification et suppression d'un plat fonctionnelles (réservées à l'administrateur), et gestion du stock (un stock insuffisant est refusé, pas de survente, une commande refusée ne consomme rien).
+- **Palier 3 (photos)** : de vraies photos (`imageUrl`) sur 12 plats, une par type (burger, poulet frit, falafels, frites, patate douce, salade verte, brownie, cookie, salade de fruits, citronnade, thé glacé).
+- **Serveur** : le port HTTP est géré par `src/server.ts` (`npm run dev` ou `npm start`) ; `app.ts` ne fait que configurer l'application et n'écoute plus le port.
+
 ## Arborescence
 
 donnees/
@@ -69,11 +75,6 @@ Dans un terminal séparer du front.
 npm run seed
 npm run dev
 ```
-
-
-## Après présentation
-
-- **Palier 2 terminé** : modification et suppression d'un plat fonctionnelles (réservées à l'administrateur), et gestion du stock (un stock insuffisant est refusé, pas de survente, une commande refusée ne consomme rien).
 
 
 

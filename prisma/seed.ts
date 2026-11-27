@@ -58,22 +58,24 @@ async function main() {
     if (!category) continue;
 
     const dish = await prisma.dish.upsert({
-      where: { name: d.name },
-      update: {
-        description: d.description,
-        priceCents: d.priceCents,
-        available: d.available,
-        stock: d.stock ?? null,
-        categoryId: category.id,
-      },
-      create: {
-        name: d.name,
-        description: d.description,
-        priceCents: d.priceCents,
-        available: d.available,
-        stock: d.stock ?? null,
-        categoryId: category.id,
-      },
+        where: { name: d.name },
+        update: {
+            description: d.description,
+            priceCents: d.priceCents,
+            available: d.available,
+            stock: d.stock ?? null,
+            imageUrl: d.imageUrl ?? null,
+            categoryId: category.id,
+        },
+        create: {
+            name: d.name,
+            description: d.description,
+            priceCents: d.priceCents,
+            available: d.available,
+            stock: d.stock ?? null,
+            imageUrl: d.imageUrl ?? null,
+            categoryId: category.id,
+        },
     });
 
     // Link allergens
