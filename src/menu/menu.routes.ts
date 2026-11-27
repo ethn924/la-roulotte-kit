@@ -8,6 +8,7 @@ const menuRouter = Router();
 const authMiddleware = (req: any, res: any, next: any) => container.auth.requireAuth(req, res, next);
 
 const requireAdmin = (req: any, res: any, next: any) => {
+    // On ne fait pas crash
     if (req.user?.role !== "ADMIN") {
         res.status(403).json({
             error: { code: "FORBIDDEN", message: "Accès réservé aux administrateurs" }
@@ -31,5 +32,7 @@ menuRouter.patch("/orders/:id/status", authMiddleware, (req, res) => container.o
 
 // Routes admin
 menuRouter.post("/dishes", authMiddleware, requireAdmin, (req, res) => container.dishController.create(req, res));
+menuRouter.patch("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.update(req, res));
+menuRouter.delete("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.delete(req, res));
 
 export { menuRouter };

@@ -21,6 +21,7 @@ import {
     OrderFilters,
     PaginatedOrders,
     DishCreateInput,
+    DishUpdateInput,
     OrderStatus,
 } from "./menu.repository.js";
 
@@ -234,6 +235,66 @@ export class DishRepositoryPrisma implements DishRepository {
             label: da.allergen.label,
         })),
     });
+
+    /** Modifie un plat (admin) — renvoie null s'il n'existe pas */
+    update = async (id: number, data: DishUpdateInput): Promise<Dish | null> => {
+        const existing = await this.prisma.dish.findUnique({ where: { id } });
+        if (!existing) return null;
+
+        // Vérifier la catégorie si fournie
+        if (data.categoryId !== undefined) {
+            const category = await this.prisma.category.findUnique({ where: { id: data.categoryId } });
+            if (!category) throw Object.assign(new Error("Catégorie inexistante"), { code: "INVALID_REFERENCE" });
+        }
+        // Vérifier les allergènes si fournis
+        if (data.allergens !== undefined && data.allergens.length > 0) {
+            const allergens = await this.prisma.allergen.findMany({ where: { code: { in: data.allergens } } });
+            if (allergens.length !== data.allergens.length) throw Object.assign(new Error("Allergène inexistant"), { code: "INVALID_REFERENCE" });
+        }
+
+        // Préparer uniquement les champs fournis
+        const updateData: any = {};
+        if (data.name !== undefined) updateData.name = data.name;
+        if (data.description !== undefined) updateData.description = data.description;
+        if (data.priceCents !== undefined) updateData.priceCents = data.priceCents;
+        if (data.available !== undefined) updateData.available = data.available;
+        if (data.stock !== undefined) updateData.stock = data.stock;
+        if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+        if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
+        if (data.allergens !== undefined) {
+            updateData.allergens = {
+                deleteMany: {},
+                create: data.allergens.map((code) => ({ allergen: { connect: { code } } })),
+            };
+        }
+
+        try {
+            const dish = await this.prisma.dish.update({
+                where: { id },
+                data: updateData,
+                include: { category: true, allergens: { include: { allergen: true } } },
+            });
+            return this.mapDish(dish);
+        } catch (error: any) {
+            const isUniqueName =
+                error?.code === "P2002" ||
+                error?.meta?.code === "P2002" ||
+                (error?.name === "PrismaClientKnownRequestError" && error?.meta?.target?.includes("name"));
+            if (isUniqueName) throw Object.assign(new Error("Nom déjà pris"), { code: "CONFLICT" });
+            throw error;
+        }
+    };
+
+    /** Supprime un plat (admin) — échoue s'il a déjà été commandé */
+    delete = async (id: number): Promise<{ success: boolean; reason?: string }> => {
+        const existing = await this.prisma.dish.findUnique({ where: { id } });
+        if (!existing) return { success: false, reason: "NOT_FOUND" };
+        const orderItems = await this.prisma.orderItem.count({ where: { dishId: id } });
+        if (orderItems > 0) return { success: false, reason: "HAS_ORDERS" };
+        await this.prisma.dishDishAllergen.deleteMany({ where: { dishId: id } });
+        await this.prisma.dish.delete({ where: { id } });
+        return { success: true };
+    };
 }
 
 // --- Order ---
@@ -242,67 +303,75 @@ export class OrderRepositoryPrisma implements OrderRepository {
     constructor(private prisma: PrismaClient) {}
 
     /**
-     * Crée une commande avec ses lignes
-     * La disponibilité et le stock sont déjà vérifiés par le service ; on calcule le total côté serveur
+     * Crée une commande (tout en une transaction, tout ou rien) :
+     * vérifie la disponibilité et le stock, calcule le total, crée la commande,
+     * puis décrémente le stock des plats concernés.
      */
     create = async (
         userId: number,
         items: { dishId: number; quantity: number }[],
         note: string | undefined
     ): Promise<Order> => {
-        // Récupérer les plats concernés pour le prix du moment
-        const dishIds = items.map((i) => i.dishId);
-        const dishes = await this.prisma.dish.findMany({
-            where: { id: { in: dishIds } },
-        });
+        return this.prisma.$transaction(async (tx) => {
+            const dishIds = items.map((i) => i.dishId);
+            const dishes = await tx.dish.findMany({ where: { id: { in: dishIds } } });
 
-        // Calculer le total côté serveur (prix du moment)
-        const totalCents = items.reduce((sum, item) => {
-            const dish = dishes.find((d) => d.id === item.dishId)!;
-            return sum + dish.priceCents * item.quantity;
-        }, 0);
+            // 1) Plat indisponible ou inexistant → DISH_UNAVAILABLE (422)
+            const unavailable: { dishId: number; reason: string }[] = [];
+            for (const item of items) {
+                const dish = dishes.find((d) => d.id === item.dishId);
+                if (!dish) unavailable.push({ dishId: item.dishId, reason: "NOT_FOUND" });
+                else if (!dish.available) unavailable.push({ dishId: item.dishId, reason: "UNAVAILABLE" });
+            }
+            if (unavailable.length > 0) {
+                throw Object.assign(new Error("Plat indisponible ou inexistant"), { code: "DISH_UNAVAILABLE", details: unavailable });
+            }
 
-        // Création en base avec items imbriqués
-        const order = await this.prisma.order.create({
-            data: {
-                userId,
-                status: "RECEIVED",
-                note,
-                totalCents,
-                items: {
-                    create: items.map((item) => {
-                        const dish = dishes.find((d) => d.id === item.dishId)!;
-                        return {
-                            dishId: item.dishId,
-                            quantity: item.quantity,
-                            unitPriceCents: dish.priceCents,
-                        };
-                    }),
-                },
-            },
-            include: {
-                items: { include: { dish: true } },
-                user: true,
-            },
-        });
+            // 2) Stock insuffisant → OUT_OF_STOCK (409)
+            const outOfStock: { dishId: number; available: number }[] = [];
+            for (const item of items) {
+                const dish = dishes.find((d) => d.id === item.dishId)!;
+                if (dish.stock !== null && dish.stock < item.quantity) {
+                    outOfStock.push({ dishId: item.dishId, available: dish.stock });
+                }
+            }
+            if (outOfStock.length > 0) {
+                throw Object.assign(new Error("Stock insuffisant"), { code: "OUT_OF_STOCK", details: outOfStock });
+            }
 
-return this.mapOrder(order);
-    };
+            // 3) Total côté serveur (prix du moment)
+            const totalCents = items.reduce((sum, item) => {
+                const dish = dishes.find((d) => d.id === item.dishId)!;
+                return sum + dish.priceCents * item.quantity;
+            }, 0);
 
-    /** Décrémente le stock des plats commandés */
-    decrementStock = async (items: { dishId: number; quantity: number }[]): Promise<void> => {
-        await this.prisma.$transaction(
-            items.map((item) =>
-                this.prisma.dish.update({
-                    where: { id: item.dishId },
-                    data: {
-                        stock: {
-                            decrement: item.quantity,
-                        },
+            // 4) Création de la commande et de ses lignes
+            const order = await tx.order.create({
+                data: {
+                    userId,
+                    status: "RECEIVED",
+                    note,
+                    totalCents,
+                    items: {
+                        create: items.map((item) => {
+                            const dish = dishes.find((d) => d.id === item.dishId)!;
+                            return { dishId: item.dishId, quantity: item.quantity, unitPriceCents: dish.priceCents };
+                        }),
                     },
-                })
-            )
-        );
+                },
+                include: { items: { include: { dish: true } }, user: true },
+            });
+
+            // 5) Décrément du stock pour les plats à stock limité
+            for (const item of items) {
+                const dish = dishes.find((d) => d.id === item.dishId)!;
+                if (dish.stock !== null) {
+                    await tx.dish.update({ where: { id: dish.id }, data: { stock: { decrement: item.quantity } } });
+                }
+            }
+
+            return this.mapOrder(order);
+        });
     };
 
     /** Restaure le stock des plats (pour annulation) */
@@ -320,15 +389,6 @@ return this.mapOrder(order);
             )
         );
     }
-
-    /** Récupère plusieurs plats par leurs IDs (pour vérification stock) */
-    findDishesByIds = async (ids: number[]): Promise<{ id: number; available: boolean; stock: number | null }[]> => {
-        const dishes = await this.prisma.dish.findMany({
-            where: { id: { in: ids } },
-            select: { id: true, available: true, stock: true },
-        });
-        return dishes;
-    };
 
     /**
      * Met à jour le statut d'une commande (cuisine/admin/client annulation)

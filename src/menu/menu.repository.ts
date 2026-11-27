@@ -81,6 +81,18 @@ export type DishCreateInput = {
     allergens: string[];
 };
 
+/** Données pour modifier un plat (admin) — tous les champs sont optionnels */
+export type DishUpdateInput = {
+    name?: string;
+    description?: string;
+    priceCents?: number;
+    available?: boolean;
+    stock?: number | null;
+    imageUrl?: string | null;
+    categoryId?: number;
+    allergens?: string[];
+};
+
 /** Repository pour accéder aux plats */
 export interface DishRepository {
     /** Recherche paginée de plats avec filtres */
@@ -89,6 +101,10 @@ export interface DishRepository {
     findById(id: number): Promise<Dish | null>;
     /** Crée un nouveau plat (admin) */
     create(data: DishCreateInput): Promise<Dish>;
+    /** Modifie un plat (admin) — renvoie null s'il n'existe pas */
+    update(id: number, data: DishUpdateInput): Promise<Dish | null>;
+    /** Supprime un plat (admin) — échoue s'il a déjà été commandé */
+    delete(id: number): Promise<{ success: boolean; reason?: string }>;
 }
 
 /** Statuts possibles d'une commande */
@@ -151,10 +167,6 @@ export interface OrderRepository {
     findById(id: number, userId: number, isStaff: boolean): Promise<Order | null>;
     /** Met à jour le statut d'une commande (cuisine/admin/client annulation) */
     updateStatus(id: number, status: OrderStatus, userId: number, isStaff: boolean): Promise<Order | null>;
-    /** Décrémente le stock des plats commandés (dans une transaction) */
-    decrementStock(items: { dishId: number; quantity: number }[]): Promise<void>;
     /** Restaure le stock des plats (pour annulation) */
     restoreStock(items: { dishId: number; quantity: number }[]): Promise<void>;
-    /** Récupère plusieurs plats par leurs IDs (pour vérification stock) */
-    findDishesByIds(ids: number[]): Promise<{ id: number; available: boolean; stock: number | null }[]>;
 }

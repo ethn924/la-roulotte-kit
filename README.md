@@ -71,6 +71,11 @@ npm run dev
 ```
 
 
+## Après présentation
+
+- **Palier 2 terminé** : modification et suppression d'un plat fonctionnelles (réservées à l'administrateur), et gestion du stock (un stock insuffisant est refusé, pas de survente, une commande refusée ne consomme rien).
+
+
 
 
 

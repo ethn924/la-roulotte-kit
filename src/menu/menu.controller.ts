@@ -38,6 +38,18 @@ const dishCreateSchema = z.object({
     allergens: z.array(z.string()).default([]),
 }).strict();
 
+// Schéma Zod pour modifier un plat (admin) — tous les champs optionnels, champs inconnus refusés
+const dishUpdateSchema = z.object({
+    name: z.string().min(1).max(100).optional(),
+    description: z.string().max(500).optional(),
+    priceCents: z.number().int().positive().optional(),
+    available: z.boolean().optional(),
+    stock: z.number().int().nonnegative().nullable().optional(),
+    imageUrl: z.string().url().nullable().optional(),
+    categoryId: z.number().int().positive().optional(),
+    allergens: z.array(z.string()).optional(),
+}).strict();
+
 /** Parse et borne les paramètres de pagination (page >= 1, pageSize entre 1 et 50) */
 function parsePagination(query: Request["query"]): { page: number; pageSize: number; invalid: boolean } {
     const pageRaw = parseInt((query.page as string) || "1", 10);
@@ -265,6 +277,93 @@ export class DishController {
             });
         }
     }
+
+    /**
+     * PATCH /dishes/:id — Modifie un plat (admin)
+     * L'authentification et le rôle admin sont vérifiés par la route.
+     */
+    async update(req: Request, res: Response): Promise<void> {
+        try {
+            const id = parseInt(String(req.params.id), 10);
+            if (isNaN(id) || id < 1) {
+                res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "ID invalide" } });
+                return;
+            }
+
+            const parseResult = dishUpdateSchema.safeParse(req.body);
+            if (!parseResult.success) {
+                const details = parseResult.error.issues.map((issue) => ({
+                    path: issue.path.join("."),
+                    message: issue.message,
+                }));
+                res.status(400).json({
+                    error: { code: "VALIDATION_ERROR", message: "Données invalides", details },
+                });
+                return;
+            }
+
+            // Corps vide : rien à modifier
+            if (Object.keys(parseResult.data).length === 0) {
+                res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Corps vide" } });
+                return;
+            }
+
+            const dish = await this.service.update(id, parseResult.data);
+            if (!dish) {
+                res.status(404).json({ error: { code: "NOT_FOUND", message: "Plat non trouvé" } });
+                return;
+            }
+
+            res.status(200).json(dish);
+        } catch (error: any) {
+            if (error.code === "CONFLICT") {
+                res.status(409).json({ error: { code: "CONFLICT", message: "Nom déjà pris" } });
+                return;
+            }
+            if (error.code === "INVALID_REFERENCE") {
+                res.status(422).json({ error: { code: "INVALID_REFERENCE", message: error.message } });
+                return;
+            }
+            console.error("Erreur modification plat:", error);
+            res.status(500).json({
+                error: { code: "INTERNAL_ERROR", message: "Erreur lors de la modification du plat" },
+            });
+        }
+    }
+
+    /**
+     * DELETE /dishes/:id — Supprime un plat (admin)
+     * Renvoie 204 si supprimé, 404 s'il n'existe pas, 409 s'il a déjà été commandé.
+     */
+    async delete(req: Request, res: Response): Promise<void> {
+        try {
+            const id = parseInt(String(req.params.id), 10);
+            if (isNaN(id) || id < 1) {
+                res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "ID invalide" } });
+                return;
+            }
+
+            const result = await this.service.delete(id);
+            if (!result.success) {
+                if (result.reason === "NOT_FOUND") {
+                    res.status(404).json({ error: { code: "NOT_FOUND", message: "Plat non trouvé" } });
+                    return;
+                }
+                // HAS_ORDERS : le plat a déjà été commandé
+                res.status(409).json({
+                    error: { code: "CONFLICT", message: "Impossible de supprimer : le plat a déjà été commandé" },
+                });
+                return;
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error("Erreur suppression plat:", error);
+            res.status(500).json({
+                error: { code: "INTERNAL_ERROR", message: "Erreur lors de la suppression du plat" },
+            });
+        }
+    }
 }
 
 /** Controller pour les commandes */
@@ -330,6 +429,17 @@ export class OrderController {
                     error: {
                         code: "DISH_UNAVAILABLE",
                         message: "Plat indisponible ou inexistant",
+                        details: error.details,
+                    },
+                });
+                return;
+            }
+            // Stock insuffisant
+            if (error.code === "OUT_OF_STOCK") {
+                res.status(409).json({
+                    error: {
+                        code: "OUT_OF_STOCK",
+                        message: "Stock insuffisant",
                         details: error.details,
                     },
                 });

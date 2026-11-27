@@ -14,6 +14,7 @@ import {
     OrderFilters,
     PaginatedOrders,
     DishCreateInput,
+    DishUpdateInput,
     OrderStatus,
 } from "./menu.repository.js";
 
@@ -64,6 +65,16 @@ export class DishService {
     async create(data: DishCreateInput): Promise<Dish> {
         return this.dishRepo.create(data);
     }
+
+    /** Modifie un plat (admin) — renvoie null s'il n'existe pas */
+    async update(id: number, data: DishUpdateInput): Promise<Dish | null> {
+        return this.dishRepo.update(id, data);
+    }
+
+    /** Supprime un plat (admin) */
+    async delete(id: number): Promise<{ success: boolean; reason?: string }> {
+        return this.dishRepo.delete(id);
+    }
 }
 
 // --- Order ---
@@ -73,54 +84,15 @@ export class OrderService {
 
     /**
      * Crée une nouvelle commande
-     * Les entrées (quantité, doublons) sont déjà validées par Zod (controller)
+     * Les entrées (quantité, doublons) sont déjà validées par Zod (controller).
+     * Le repository vérifie la disponibilité, le stock et calcule le total dans une transaction.
      */
     async create(
         userId: number,
         items: { dishId: number; quantity: number }[],
         note: string | undefined
     ): Promise<Order> {
-        // Vérifier la disponibilité et le stock avant de créer la commande
-        const dishIds = items.map((i) => i.dishId);
-        const dishes = await this.orderRepo.findDishesByIds(dishIds);
-
-        // Vérifier dispo et stock
-        const unavailable: { dishId: number; reason: string }[] = [];
-        for (const item of items) {
-            const dish = dishes.find((d) => d.id === item.dishId);
-            if (!dish) {
-                unavailable.push({ dishId: item.dishId, reason: "NOT_FOUND" });
-            } else if (!dish.available) {
-                unavailable.push({ dishId: item.dishId, reason: "UNAVAILABLE" });
-            } else if (dish.stock !== null && dish.stock < item.quantity) {
-                unavailable.push({ dishId: item.dishId, reason: "OUT_OF_STOCK" });
-            }
-        }
-        if (unavailable.length > 0) {
-            const err = new Error("Plat indisponible ou inexistant") as Error & {
-                code: string;
-                status: number;
-                details: { dishId: number; reason: string }[];
-            };
-            err.code = "DISH_UNAVAILABLE";
-            err.status = 422;
-            err.details = unavailable;
-            throw err;
-        }
-
-        // Créer la commande
-        const order = await this.orderRepo.create(userId, items, note);
-
-        // Décrémenter le stock pour les plats avec stock limité
-        const stockItems = items.filter((item) => {
-            const dish = dishes.find((d) => d.id === item.dishId);
-            return dish?.stock !== null;
-        });
-        if (stockItems.length > 0) {
-            await this.orderRepo.decrementStock(stockItems);
-        }
-
-        return order;
+        return this.orderRepo.create(userId, items, note);
     }
 
     /**
