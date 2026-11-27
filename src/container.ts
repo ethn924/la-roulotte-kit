@@ -15,14 +15,14 @@ import {
     AllergenService as AllergenServiceClass,
     DishService as DishServiceClass,
     OrderService as OrderServiceClass,
-} from "./menu/service.js";
+} from "./menu/menu.service.js";
 import {
     CategoryController as CategoryControllerClass,
     AllergenController as AllergenControllerClass,
     DishController as DishControllerClass,
     OrderController as OrderControllerClass,
-} from "./menu/controller.js";
-import { menuRouter } from "./menu/routes.js";
+} from "./menu/menu.controller.js";
+import { menuRouter } from "./menu/menu.routes.js";
 
 // --------------------------------------------------
 // CONFIGURATION — Lecture et validation des variables d'environnement

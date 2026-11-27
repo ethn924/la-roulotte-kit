@@ -14,9 +14,8 @@ import {
     OrderFilters,
     PaginatedOrders,
     DishCreateInput,
-    DishUpdateInput,
     OrderStatus,
-} from "./repository.js";
+} from "./menu.repository.js";
 
 // --- Category ---
 /** Service pour la gestion des catégories */
@@ -95,54 +94,6 @@ export class DishService {
         }
 
         return this.dishRepo.create(data);
-    }
-
-    /**
-     * Met à jour un plat (admin)
-     * Validation partielle des données
-     */
-    async update(id: number, data: DishUpdateInput): Promise<Dish | null> {
-        // Vérifier que le plat existe
-        const existing = await this.dishRepo.findById(id);
-        if (!existing) {
-            return null;
-        }
-
-        // Validation métier pour les champs fournis
-        if (data.name !== undefined && (!data.name || data.name.trim() === "")) {
-            const err = new Error("Nom du plat requis") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (data.priceCents !== undefined && data.priceCents <= 0) {
-            const err = new Error("Prix doit être positif") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (data.priceCents !== undefined && data.priceCents < 50) {
-            const err = new Error("Prix minimum : 50 centimes") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (data.categoryId !== undefined && !data.categoryId) {
-            const err = new Error("Catégorie requise") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-
-        return this.dishRepo.update(id, data);
-    }
-
-    /**
-     * Supprime un plat (admin)
-     * Échoue si le plat a déjà été commandé
-     */
-    async delete(id: number): Promise<{ success: boolean; reason?: string }> {
-        return this.dishRepo.delete(id);
     }
 }
 

@@ -1,1 +1,82 @@
 # La_Roulotte-Projet_BackEnd-Sup_de_Vinci
+
+## Arborescence
+
+donnees/
+    menu.json
+prisma/
+    migrations/
+    schema.prisma
+    seed.ts
+scripts/
+src/
+    fourni/
+        auth/
+            auth.ts
+            crypto.ts
+            errors.ts
+            index.ts
+            security.ts
+    generated/
+    menu/
+        menu.routes.ts
+        menu.controller.ts
+        menu.service.ts
+        menu.repository.ts
+    orders/
+        orders.routes.ts
+        orders.controller.ts
+        orders.service.ts
+        order.repository.ts
+    users/
+        UserRepository.ts
+    app.ts
+    container.ts
+    routes.ts
+    server.ts
+tests/
+    helpers/
+    integration/
+    unit/
+.env
+.env.example
+.gitignore
+package-lock.json
+pacage.json
+prisma.config.ts
+tsconfig.ts
+
+
+## Installation
+
+Dans le terminal de l'API.
+```bash
+npm install
+```
+
+
+## Démarrage
+
+### Lancer le front
+Dans un terminal séparer de celui de l'API.
+```bash
+npm run front
+```
+
+### Lancer l'API
+Dans un terminal séparer du front.
+```bash
+npm run seed
+npm run dev
+```
+
+
+
+
+
+
+
+
+
+
+

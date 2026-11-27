@@ -81,18 +81,6 @@ export type DishCreateInput = {
     allergens: string[];
 };
 
-/** Données pour mettre à jour un plat (admin) */
-export type DishUpdateInput = {
-    name?: string;
-    description?: string;
-    priceCents?: number;
-    available?: boolean;
-    stock?: number | null;
-    imageUrl?: string | null;
-    categoryId?: number;
-    allergens?: string[];
-};
-
 /** Repository pour accéder aux plats */
 export interface DishRepository {
     /** Recherche paginée de plats avec filtres */
@@ -101,10 +89,6 @@ export interface DishRepository {
     findById(id: number): Promise<Dish | null>;
     /** Crée un nouveau plat (admin) */
     create(data: DishCreateInput): Promise<Dish>;
-    /** Met à jour un plat (admin) */
-    update(id: number, data: DishUpdateInput): Promise<Dish | null>;
-    /** Supprime un plat (admin) — échoue si le plat a des OrderItem */
-    delete(id: number): Promise<{ success: boolean; reason?: string }>;
 }
 
 /** Statuts possibles d'une commande */

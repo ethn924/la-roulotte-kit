@@ -7,7 +7,7 @@ import {
     AllergenService,
     DishService,
     OrderService,
-} from "./service.js";
+} from "./menu.service.js";
 
 // Schéma Zod pour valider une ligne de commande (rejet des champs inconnus)
 const orderItemSchema = z.object({
@@ -36,18 +36,6 @@ const dishCreateSchema = z.object({
     imageUrl: z.string().url().nullable().optional(),
     categoryId: z.number().int().positive(),
     allergens: z.array(z.string()).default([]),
-}).strict();
-
-// Schéma Zod pour mise à jour plat (admin) — tous les champs optionnels
-const dishUpdateSchema = z.object({
-    name: z.string().min(1).max(100).optional(),
-    description: z.string().max(500).optional(),
-    priceCents: z.number().int().positive().optional(),
-    available: z.boolean().optional(),
-    stock: z.number().int().nonnegative().nullable().optional(),
-    imageUrl: z.string().url().nullable().optional(),
-    categoryId: z.number().int().positive().optional(),
-    allergens: z.array(z.string()).optional(),
 }).strict();
 
 /** Controller pour les catégories */
@@ -289,166 +277,6 @@ export class DishController {
                 error: {
                     code: "INTERNAL_ERROR",
                     message: "Erreur lors de la création du plat",
-                },
-            });
-        }
-    }
-
-    /**
-     * PATCH /dishes/:id — Met à jour un plat (admin)
-     * Auth requise + staff, validation Zod stricte
-     */
-    async update(req: Request, res: Response): Promise<void> {
-        try {
-            const user = (req as any).user;
-            if (!user) {
-                res.status(401).json({
-                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
-                });
-                return;
-            }
-
-            const id = Number(req.params.id);
-            if (!Number.isInteger(id) || id <= 0) {
-                res.status(400).json({
-                    error: { code: "VALIDATION_ERROR", message: "ID invalide" },
-                });
-                return;
-            }
-
-            const parseResult = dishUpdateSchema.safeParse(req.body);
-            if (!parseResult.success) {
-                const details = parseResult.error.issues.map((issue) => ({
-                    path: issue.path.join("."),
-                    message: issue.message,
-                }));
-                res.status(400).json({
-                    error: {
-                        code: "VALIDATION_ERROR",
-                        message: "Données invalides",
-                        details,
-                    },
-                });
-                return;
-            }
-
-            // Vérifier qu'au moins un champ est fourni
-            if (Object.keys(parseResult.data).length === 0) {
-                res.status(400).json({
-                    error: {
-                        code: "VALIDATION_ERROR",
-                        message: "Corps vide",
-                    },
-                });
-                return;
-            }
-
-            const dish = await this.service.update(id, parseResult.data);
-            if (!dish) {
-                res.status(404).json({
-                    error: { code: "NOT_FOUND", message: "Plat non trouvé" },
-                });
-                return;
-            }
-
-            res.status(200).json(dish);
-        } catch (error: any) {
-            // Gestion erreur Prisma unique constraint (P2002) - attrapée dans le repository et re-throw avec code CONFLICT
-            const errCode = error?.code;
-            const errMessage = error?.message?.toLowerCase() ?? "";
-            if (errCode === "CONFLICT" || errMessage.includes("nom déjà pris") || errMessage.includes("unique") || errMessage.includes("p2002")) {
-                res.status(409).json({
-                    error: { code: "CONFLICT", message: "Nom déjà pris" },
-                });
-                return;
-            }
-            // Fallback: détection directe erreur Prisma P2002
-            const isPrismaUniqueError = 
-                error?.code === "P2002" || 
-                error?.name === "PrismaClientKnownRequestError" ||
-                (error?.meta && error.meta.code === "P2002");
-            const targetsName = error?.meta?.target?.includes("name") ?? false;
-            if (isPrismaUniqueError && targetsName) {
-                res.status(409).json({
-                    error: { code: "CONFLICT", message: "Nom déjà pris" },
-                });
-                return;
-            }
-            if (error.code === "VALIDATION_ERROR") {
-                res.status(400).json({
-                    error: {
-                        code: "VALIDATION_ERROR",
-                        message: error.message,
-                        details: error.details,
-                    },
-                });
-                return;
-            }
-            if (error.code === "INVALID_REFERENCE") {
-                res.status(422).json({
-                    error: { code: "INVALID_REFERENCE", message: error.message },
-                });
-                return;
-            }
-            console.error("Erreur mise à jour plat:", error);
-            res.status(500).json({
-                error: {
-                    code: "INTERNAL_ERROR",
-                    message: "Erreur lors de la mise à jour du plat",
-                },
-            });
-        }
-    }
-
-    /**
-     * DELETE /dishes/:id — Supprime un plat (admin)
-     * Auth requise + staff
-     */
-    async delete(req: Request, res: Response): Promise<void> {
-        try {
-            const user = (req as any).user;
-            if (!user) {
-                res.status(401).json({
-                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
-                });
-                return;
-            }
-
-            const id = Number(req.params.id);
-            if (!Number.isInteger(id) || id <= 0) {
-                res.status(400).json({
-                    error: { code: "VALIDATION_ERROR", message: "ID invalide" },
-                });
-                return;
-            }
-
-            const result = await this.service.delete(id);
-            if (!result.success) {
-                if (result.reason === "NOT_FOUND") {
-                    res.status(404).json({
-                        error: { code: "NOT_FOUND", message: "Plat non trouvé" },
-                    });
-                    return;
-                }
-                if (result.reason === "HAS_ORDERS") {
-                    res.status(409).json({
-                        error: { code: "CONFLICT", message: "Impossible de supprimer : le plat a déjà été commandé" },
-                    });
-                    return;
-                }
-                res.status(500).json({
-                    error: { code: "INTERNAL_ERROR", message: "Erreur lors de la suppression" },
-                });
-                return;
-            }
-
-            res.status(204).send();
-        } catch (error: any) {
-            console.error("Erreur suppression plat:", error);
-            res.status(500).json({
-                error: {
-                    code: "INTERNAL_ERROR",
-                    message: "Erreur lors de la suppression du plat",
                 },
             });
         }

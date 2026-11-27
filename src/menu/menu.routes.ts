@@ -32,10 +32,4 @@ menuRouter.patch("/orders/:id/status", authMiddleware, (req, res) => container.o
 // Routes admin
 menuRouter.post("/dishes", authMiddleware, requireAdmin, (req, res) => container.dishController.create(req, res));
 
-/** PATCH /dishes/:id — Met à jour un plat (admin) */
-menuRouter.patch("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.update(req, res));
-
-/** DELETE /dishes/:id — Supprime un plat (admin) */
-menuRouter.delete("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.delete(req, res));
-
 export { menuRouter };
