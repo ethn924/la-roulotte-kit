@@ -66,8 +66,7 @@ export class DishRepositoryPrisma implements DishRepository {
 
     /**
      * Recherche paginée de plats avec filtres
-     * Note: le filtre texte 'q' est appliqué en JavaScript car Prisma/SQLite
-     * ne gère pas bien le mode "insensitive" sur toutes les versions
+     * Le filtre texte 'q' est appliqué en base (LIKE, insensible à la casse en ASCII sur SQLite)
      */
     findAll = async (filters: DishFilters): Promise<PaginatedDishes> => {
         const { categoryId, available, allergenFree, q, page, pageSize } = filters;
@@ -80,6 +79,9 @@ export class DishRepositoryPrisma implements DishRepository {
         }
         if (available !== undefined) {
             where.available = available;
+        }
+        if (q) {
+            where.name = { contains: q };
         }
         // Filtre allergènes : exclure les plats qui ont l'un de ces allergènes
         if (allergenFree && allergenFree.length > 0) {
@@ -107,16 +109,9 @@ export class DishRepositoryPrisma implements DishRepository {
             this.prisma.dish.count({ where }),
         ]);
 
-        // Filtrage par terme de recherche (insensible à la casse) en JavaScript
-        let filteredItems = items;
-        if (q) {
-            const searchLower = q.toLowerCase();
-            filteredItems = items.filter((d) => d.name.toLowerCase().includes(searchLower));
-        }
-
         // Mapping vers le type de sortie (DTO)
         return {
-            items: filteredItems.map((d): Dish => ({
+            items: items.map((d): Dish => ({
                 id: d.id,
                 name: d.name,
                 description: d.description,
@@ -130,7 +125,7 @@ export class DishRepositoryPrisma implements DishRepository {
                     label: da.allergen.label,
                 })),
             })),
-            total: q ? filteredItems.length : total,
+            total,
             page,
             pageSize,
         };
@@ -210,8 +205,13 @@ export class DishRepositoryPrisma implements DishRepository {
 
             return this.mapDish(dish);
         } catch (error: any) {
-            // Gestion erreur Prisma unique constraint (P2002) sur le nom
-            if (error.code === "P2002" && error.meta?.target?.includes("name")) {
+            // Contrainte d'unicité sur le nom → on remonte une erreur métier CONFLICT
+            // (la forme de l'erreur Prisma varie selon la version, d'où les 3 vérifications)
+            const isUniqueName =
+                error?.code === "P2002" ||
+                error?.meta?.code === "P2002" ||
+                (error?.name === "PrismaClientKnownRequestError" && error?.meta?.target?.includes("name"));
+            if (isUniqueName) {
                 const err = new Error("Nom déjà pris") as Error & { code: string };
                 err.code = "CONFLICT";
                 throw err;
@@ -243,38 +243,18 @@ export class OrderRepositoryPrisma implements OrderRepository {
 
     /**
      * Crée une commande avec ses lignes
-     * Vérifie la dispo des plats et calcule le total côté serveur
+     * La disponibilité et le stock sont déjà vérifiés par le service ; on calcule le total côté serveur
      */
     create = async (
         userId: number,
         items: { dishId: number; quantity: number }[],
         note: string | undefined
     ): Promise<Order> => {
-        // Récupérer les plats concernés pour vérifier dispo et prix
+        // Récupérer les plats concernés pour le prix du moment
         const dishIds = items.map((i) => i.dishId);
         const dishes = await this.prisma.dish.findMany({
             where: { id: { in: dishIds } },
         });
-
-        // Vérifier dispo et existence
-        const unavailable: { dishId: number; reason: string }[] = [];
-        for (const item of items) {
-            const dish = dishes.find((d) => d.id === item.dishId);
-            if (!dish) {
-                unavailable.push({ dishId: item.dishId, reason: "NOT_FOUND" });
-            } else if (!dish.available) {
-                unavailable.push({ dishId: item.dishId, reason: "UNAVAILABLE" });
-            }
-        }
-        if (unavailable.length > 0) {
-            const err = new Error("Dish unavailable") as Error & {
-                code: string;
-                details: { dishId: number; reason: string }[];
-            };
-            err.code = "DISH_UNAVAILABLE";
-            err.details = unavailable;
-            throw err;
-        }
 
         // Calculer le total côté serveur (prix du moment)
         const totalCents = items.reduce((sum, item) => {

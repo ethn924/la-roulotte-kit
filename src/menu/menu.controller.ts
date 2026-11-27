@@ -30,13 +30,24 @@ const orderStatusSchema = z.object({
 const dishCreateSchema = z.object({
     name: z.string().min(1).max(100),
     description: z.string().max(500).optional().default(""),
-    priceCents: z.number().int().positive(),
+    priceCents: z.number().int().min(50, "Prix minimum : 50 centimes"),
     available: z.boolean().default(true),
     stock: z.number().int().nonnegative().nullable().optional(),
     imageUrl: z.string().url().nullable().optional(),
     categoryId: z.number().int().positive(),
     allergens: z.array(z.string()).default([]),
 }).strict();
+
+/** Parse et borne les paramètres de pagination (page >= 1, pageSize entre 1 et 50) */
+function parsePagination(query: Request["query"]): { page: number; pageSize: number; invalid: boolean } {
+    const pageRaw = parseInt((query.page as string) || "1", 10);
+    const pageSizeRaw = parseInt((query.pageSize as string) || "20", 10);
+    return {
+        page: Math.max(1, pageRaw),
+        pageSize: Math.min(50, Math.max(1, pageSizeRaw)),
+        invalid: pageRaw < 1 || pageSizeRaw > 50, // hors bornes → /dishes répond 400
+    };
+}
 
 /** Controller pour les catégories */
 export class CategoryController {
@@ -90,19 +101,8 @@ export class DishController {
      */
     async getAll(req: Request, res: Response): Promise<void> {
         try {
-            // Pagination avec valeurs par défaut et bornes
-            const pageParam = req.query.page;
-            const pageSizeParam = req.query.pageSize;
-            const page = Math.max(1, parseInt((pageParam as string) || "1", 10));
-            const pageSize = Math.min(
-                50,
-                Math.max(1, parseInt((pageSizeParam as string) || "20", 10))
-            );
-
-            // Validation stricte des params de pagination
-            const pageNum = pageParam ? parseInt(pageParam as string, 10) : 1;
-            const pageSizeNum = pageSizeParam ? parseInt(pageSizeParam as string, 10) : 20;
-            if (pageNum < 1 || pageSizeNum > 50) {
+            const { page, pageSize, invalid } = parsePagination(req.query);
+            if (invalid) {
                 res.status(400).json({
                     error: {
                         code: "VALIDATION_ERROR",
@@ -165,9 +165,7 @@ export class DishController {
     /** GET /dishes/:id — Détail d'un plat */
     async getById(req: Request, res: Response): Promise<void> {
         try {
-            const idParam = req.params.id;
-            const idStr = Array.isArray(idParam) ? idParam[0] : idParam;
-            const id = typeof idStr === "string" ? parseInt(idStr, 10) : NaN;
+            const id = parseInt(String(req.params.id), 10);
             if (isNaN(id) || id < 1) {
                 res.status(400).json({
                     error: {
@@ -235,24 +233,16 @@ export class DishController {
 
             res.status(201).location(`/dishes/${dish.id}`).json(dish);
         } catch (error: any) {
-            // Gestion erreur Prisma unique constraint (P2002) - attrapée dans le repository et re-throw avec code CONFLICT
-            const errCode = error?.code;
-            const errMessage = error?.message?.toLowerCase() ?? "";
-            if (errCode === "CONFLICT" || errMessage.includes("nom déjà pris") || errMessage.includes("unique") || errMessage.includes("p2002")) {
+            // Le repository remonte des erreurs à code métier (CONFLICT, INVALID_REFERENCE, VALIDATION_ERROR)
+            if (error.code === "CONFLICT") {
                 res.status(409).json({
                     error: { code: "CONFLICT", message: "Nom déjà pris" },
                 });
                 return;
             }
-            // Fallback: détection directe erreur Prisma P2002
-            const isPrismaUniqueError = 
-                error?.code === "P2002" || 
-                error?.name === "PrismaClientKnownRequestError" ||
-                (error?.meta && error.meta.code === "P2002");
-            const targetsName = error?.meta?.target?.includes("name") ?? false;
-            if (isPrismaUniqueError && targetsName) {
-                res.status(409).json({
-                    error: { code: "CONFLICT", message: "Nom déjà pris" },
+            if (error.code === "INVALID_REFERENCE") {
+                res.status(422).json({
+                    error: { code: "INVALID_REFERENCE", message: error.message },
                 });
                 return;
             }
@@ -263,12 +253,6 @@ export class DishController {
                         message: error.message,
                         details: error.details,
                     },
-                });
-                return;
-            }
-            if (error.code === "INVALID_REFERENCE") {
-                res.status(422).json({
-                    error: { code: "INVALID_REFERENCE", message: error.message },
                 });
                 return;
             }
@@ -388,14 +372,8 @@ export class OrderController {
                 return;
             }
 
-            // Pagination
-            const pageParam = req.query.page;
-            const pageSizeParam = req.query.pageSize;
-            const page = Math.max(1, parseInt((pageParam as string) || "1", 10));
-            const pageSize = Math.min(
-                50,
-                Math.max(1, parseInt((pageSizeParam as string) || "20", 10))
-            );
+            // Pagination (bornes par défaut, pas de 400 ici)
+            const { page, pageSize } = parsePagination(req.query);
 
             // Filtre status: liste de statuts séparés par virgules
             const statusParam = req.query.status;
@@ -456,9 +434,7 @@ export class OrderController {
                 return;
             }
 
-            const idParam = req.params.id;
-            const idStr = Array.isArray(idParam) ? idParam[0] : idParam;
-            const id = typeof idStr === "string" ? parseInt(idStr, 10) : NaN;
+            const id = parseInt(String(req.params.id), 10);
             if (isNaN(id) || id < 1) {
                 res.status(400).json({
                     error: { code: "VALIDATION_ERROR", message: "ID invalide" },
@@ -500,9 +476,7 @@ export class OrderController {
                 return;
             }
 
-            const idParam = req.params.id;
-            const idStr = Array.isArray(idParam) ? idParam[0] : idParam;
-            const id = typeof idStr === "string" ? parseInt(idStr, 10) : NaN;
+            const id = parseInt(String(req.params.id), 10);
             if (isNaN(id) || id < 1) {
                 res.status(400).json({
                     error: { code: "VALIDATION_ERROR", message: "ID invalide" },

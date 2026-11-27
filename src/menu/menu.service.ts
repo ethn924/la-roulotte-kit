@@ -46,14 +46,9 @@ export class DishService {
 
     /**
      * Recherche paginée de plats avec filtres
-     * Valide et normalise les paramètres de pagination
+     * La pagination est déjà validée par le controller
      */
     async getAll(filters: DishFilters): Promise<PaginatedDishes> {
-        // Validate filters - normaliser les valeurs
-        if (filters.page < 1) filters.page = 1;
-        if (filters.pageSize < 1) filters.pageSize = 1;
-        if (filters.pageSize > 50) filters.pageSize = 50;
-
         return this.dishRepo.findAll(filters);
     }
 
@@ -64,35 +59,9 @@ export class DishService {
 
     /**
      * Crée un nouveau plat (admin)
-     * Valide les données métier avant de déléguer au repository
+     * Les données sont déjà validées par Zod (controller)
      */
     async create(data: DishCreateInput): Promise<Dish> {
-        // Validation métier
-        if (!data.name || data.name.trim() === "") {
-            const err = new Error("Nom du plat requis") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (data.priceCents <= 0) {
-            const err = new Error("Prix doit être positif") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (data.priceCents < 50) {
-            const err = new Error("Prix minimum : 50 centimes") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-        if (!data.categoryId) {
-            const err = new Error("Catégorie requise") as Error & { code: string; status: number };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-
         return this.dishRepo.create(data);
     }
 }
@@ -104,53 +73,17 @@ export class OrderService {
 
     /**
      * Crée une nouvelle commande
-     * Valide les données avant de déléguer au repository
+     * Les entrées (quantité, doublons) sont déjà validées par Zod (controller)
      */
     async create(
         userId: number,
         items: { dishId: number; quantity: number }[],
         note: string | undefined
     ): Promise<Order> {
-        // Validation des entrées
-        if (!items || items.length === 0) {
-            const err = new Error("Au moins un plat requis") as Error & {
-                code: string;
-                status: number;
-            };
-            err.code = "VALIDATION_ERROR";
-            err.status = 400;
-            throw err;
-        }
-
-        const seen = new Set<number>();
-        for (const item of items) {
-            // Quantité entre 1 et 10
-            if (item.quantity < 1 || item.quantity > 10) {
-                const err = new Error("Quantité invalide (1-10)") as Error & {
-                    code: string;
-                    status: number;
-                };
-                err.code = "VALIDATION_ERROR";
-                err.status = 400;
-                throw err;
-            }
-            // Pas de doublons
-            if (seen.has(item.dishId)) {
-                const err = new Error("Plat en double") as Error & {
-                    code: string;
-                    status: number;
-                };
-                err.code = "VALIDATION_ERROR";
-                err.status = 400;
-                throw err;
-            }
-            seen.add(item.dishId);
-        }
-
         // Vérifier la disponibilité et le stock avant de créer la commande
         const dishIds = items.map((i) => i.dishId);
-        const dishes = await this.orderRepo.findDishesByIds?.(dishIds) ?? [];
-        
+        const dishes = await this.orderRepo.findDishesByIds(dishIds);
+
         // Vérifier dispo et stock
         const unavailable: { dishId: number; reason: string }[] = [];
         for (const item of items) {
