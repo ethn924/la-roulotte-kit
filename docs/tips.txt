@@ -175,6 +175,19 @@ const auth = createAuth({
 });
 ```
 
+> **💡 Note d'Alex & Sam — Pourquoi `implements AuthUserStore` ?**
+>
+> Le module auth fourni (dans `src/fourni/auth/`) fait TOUTE la logique d'auth : hash mdp, JWT, rate-limit, routes `/register`, `/login`, `/me`. Mais il ne sait PAS comment accéder à la base de données.
+>
+> Il définit une **interface** (`AuthUserStore`) qui dit : "Pour fonctionner, j'ai besoin de 3 méthodes : `findByEmail`, `findById`, `create`".
+>
+> Notre `UserRepository` (dans `src/users/UserRepository.ts`) **implémente cette interface** :
+> - `findByEmail` → `prisma.user.findUnique({ where: { email } })` (pour login)
+> - `findById` → `prisma.user.findUnique({ where: { id } })` (pour /auth/me)
+> - `create` → `prisma.user.create({ data })` (pour register)
+>
+> **C'est de l'inversion de dépendance** : le module fourni dépend de l'interface, nous on fournit l'implémentation concrète (Prisma). Comme ça le module fourni reste réutilisable peu importe la BDD (PostgreSQL, Mongo, fichier JSON...).
+
 **Endpoints fournis :**
 - `POST /auth/register` — inscription (rôle CUSTOMER forcé)
 - `POST /auth/login` — connexion → `{ token, user }`
