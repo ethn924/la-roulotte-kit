@@ -263,6 +263,54 @@ src/
 
 ---
 
+## Validation Zod — Schémas d'Entrée
+
+**Zod** = validation de schémas TypeScript-first. Déclare la forme attendue, valide à l'exécution, infère le type TS.
+
+### Schémas du projet (`src/menu/controller.ts`)
+
+```typescript
+// Ligne de commande
+const orderItemSchema = z.object({
+    dishId: z.number().int().positive("dishId doit être un entier positif"),
+    quantity: z.number().int().min(1, "quantity >= 1").max(10, "quantity <= 10"),
+}).strict();  // REJETTE champs inconnus (ex: unitPriceCents)
+
+// Création commande
+const orderCreateSchema = z.object({
+    items: z.array(orderItemSchema).min(1, "Au moins un plat requis"),
+    note: z.string().max(200, "note max 200 caractères").optional(),
+}).strict();
+```
+
+### Utilisation dans le controller
+
+```typescript
+const parseResult = orderCreateSchema.safeParse(req.body);
+
+if (!parseResult.success) {
+    const details = parseResult.error.issues.map(issue => ({
+        path: issue.path.join("."),   // ex: "items.0.dishId"
+        message: issue.message
+    }));
+    res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "Données invalides", details }});
+    return;
+}
+
+const { items, note } = parseResult.data;  // Typé et valide
+```
+
+### Points clés
+
+| Concept | Rôle |
+|---------|------|
+| `.strict()` | **Interdit champs inconnus** — crucial pour rejeter `unitPriceCents` client (test: "prix envoyé par client refusé") |
+| `.safeParse()` | Ne throw pas, retourne `{ success, data }` ou `{ success: false, error }` |
+| Messages custom | 2e arg = message d'erreur (ex: `z.number().min(1, "quantity >= 1")`) |
+| Inférence TS | `type T = z.infer<typeof schema>` donne le type exact |
+
+---
+
 ## Pour Développer / Étendre
 
 ### Ajouter un nouvel endpoint
