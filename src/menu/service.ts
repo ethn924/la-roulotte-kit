@@ -19,6 +19,9 @@ import {
     Order,
     OrderFilters,
     PaginatedOrders,
+    DishCreateInput,
+    DishUpdateInput,
+    OrderStatus,
 } from "./repository.js";
 
 // --- Category ---
@@ -64,6 +67,88 @@ export class DishService {
     /** Récupère un plat par son ID */
     async getById(id: number): Promise<Dish | null> {
         return this.dishRepo.findById(id);
+    }
+
+    /**
+     * Crée un nouveau plat (admin)
+     * Valide les données métier avant de déléguer au repository
+     */
+    async create(data: DishCreateInput): Promise<Dish> {
+        // Validation métier
+        if (!data.name || data.name.trim() === "") {
+            const err = new Error("Nom du plat requis") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (data.priceCents <= 0) {
+            const err = new Error("Prix doit être positif") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (data.priceCents < 50) {
+            const err = new Error("Prix minimum : 50 centimes") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (!data.categoryId) {
+            const err = new Error("Catégorie requise") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+
+        return this.dishRepo.create(data);
+    }
+
+    /**
+     * Met à jour un plat (admin)
+     * Validation partielle des données
+     */
+    async update(id: number, data: DishUpdateInput): Promise<Dish | null> {
+        // Vérifier que le plat existe
+        const existing = await this.dishRepo.findById(id);
+        if (!existing) {
+            return null;
+        }
+
+        // Validation métier pour les champs fournis
+        if (data.name !== undefined && (!data.name || data.name.trim() === "")) {
+            const err = new Error("Nom du plat requis") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (data.priceCents !== undefined && data.priceCents <= 0) {
+            const err = new Error("Prix doit être positif") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (data.priceCents !== undefined && data.priceCents < 50) {
+            const err = new Error("Prix minimum : 50 centimes") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+        if (data.categoryId !== undefined && !data.categoryId) {
+            const err = new Error("Catégorie requise") as Error & { code: string; status: number };
+            err.code = "VALIDATION_ERROR";
+            err.status = 400;
+            throw err;
+        }
+
+        return this.dishRepo.update(id, data);
+    }
+
+    /**
+     * Supprime un plat (admin)
+     * Échoue si le plat a déjà été commandé
+     */
+    async delete(id: number): Promise<{ success: boolean; reason?: string }> {
+        return this.dishRepo.delete(id);
     }
 }
 
@@ -117,8 +202,47 @@ export class OrderService {
             seen.add(item.dishId);
         }
 
-        // Délégation au repository pour la création en base
-        return this.orderRepo.create(userId, items, note);
+        // Vérifier la disponibilité et le stock avant de créer la commande
+        const dishIds = items.map((i) => i.dishId);
+        const dishes = await this.orderRepo.findDishesByIds?.(dishIds) ?? [];
+        
+        // Vérifier dispo et stock
+        const unavailable: { dishId: number; reason: string }[] = [];
+        for (const item of items) {
+            const dish = dishes.find((d) => d.id === item.dishId);
+            if (!dish) {
+                unavailable.push({ dishId: item.dishId, reason: "NOT_FOUND" });
+            } else if (!dish.available) {
+                unavailable.push({ dishId: item.dishId, reason: "UNAVAILABLE" });
+            } else if (dish.stock !== null && dish.stock < item.quantity) {
+                unavailable.push({ dishId: item.dishId, reason: "OUT_OF_STOCK" });
+            }
+        }
+        if (unavailable.length > 0) {
+            const err = new Error("Plat indisponible ou inexistant") as Error & {
+                code: string;
+                status: number;
+                details: { dishId: number; reason: string }[];
+            };
+            err.code = "DISH_UNAVAILABLE";
+            err.status = 422;
+            err.details = unavailable;
+            throw err;
+        }
+
+        // Créer la commande
+        const order = await this.orderRepo.create(userId, items, note);
+
+        // Décrémenter le stock pour les plats avec stock limité
+        const stockItems = items.filter((item) => {
+            const dish = dishes.find((d) => d.id === item.dishId);
+            return dish?.stock !== null;
+        });
+        if (stockItems.length > 0) {
+            await this.orderRepo.decrementStock(stockItems);
+        }
+
+        return order;
     }
 
     /**
@@ -139,5 +263,75 @@ export class OrderService {
      */
     async getById(id: number, userId: number, isStaff: boolean): Promise<Order | null> {
         return this.orderRepo.findById(id, userId, isStaff);
+    }
+
+    /**
+     * Met à jour le statut d'une commande (cuisine/admin/client annulation)
+     * Valide les transitions autorisées
+     */
+    async updateStatus(
+        id: number,
+        newStatus: OrderStatus,
+        userId: number,
+        isStaff: boolean
+    ): Promise<Order | null> {
+        // Transitions autorisées selon le statut actuel
+        const allowedTransitions: Record<OrderStatus, OrderStatus[]> = {
+            RECEIVED: ["PREPARING", "CANCELLED"],
+            PREPARING: ["READY", "CANCELLED"],
+            READY: ["PICKED_UP", "CANCELLED"],
+            PICKED_UP: [],
+            CANCELLED: [],
+        };
+
+        // Récupérer l'ordre actuel
+        const order = await this.orderRepo.findById(id, userId, isStaff);
+        if (!order) {
+            const err = new Error("Commande non trouvée") as Error & { code: string; status: number };
+            err.code = "NOT_FOUND";
+            err.status = 404;
+            throw err;
+        }
+
+        const currentStatus = order.status as OrderStatus;
+
+        // Vérifier transition autorisée
+        // Client ne peut qu'annuler (CANCELLED) et seulement si RECEIVED
+        if (!isStaff) {
+            if (newStatus !== "CANCELLED") {
+                const err = new Error("Seule l'annulation est autorisée pour un client") as Error & { code: string; status: number };
+                err.code = "FORBIDDEN";
+                err.status = 403;
+                throw err;
+            }
+            // Client ne peut annuler que si RECEIVED
+            if (currentStatus !== "RECEIVED") {
+                const err = new Error("Impossible d'annuler : la commande n'est plus au statut RECEIVED") as Error & { code: string; status: number };
+                err.code = "INVALID_TRANSITION";
+                err.status = 409;
+                throw err;
+            }
+        }
+
+        const allowed = allowedTransitions[currentStatus] || [];
+        if (!allowed.includes(newStatus)) {
+            const err = new Error(`Transition interdite : ${currentStatus} → ${newStatus}`) as Error & { code: string; status: number };
+            err.code = "INVALID_TRANSITION";
+            err.status = 409;
+            throw err;
+        }
+
+        // Si annulation, restaurer le stock
+        if (newStatus === "CANCELLED") {
+            const stockItems = order.items
+                .filter((item) => item.dish?.stock !== null)
+                .map((item) => ({ dishId: item.dishId, quantity: item.quantity }));
+            if (stockItems.length > 0) {
+                await this.orderRepo.restoreStock(stockItems);
+            }
+        }
+
+        // Délégation au repository
+        return this.orderRepo.updateStatus(id, newStatus, userId, isStaff);
     }
 }

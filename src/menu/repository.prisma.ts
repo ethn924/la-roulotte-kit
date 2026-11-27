@@ -20,6 +20,9 @@ import {
     Order,
     OrderFilters,
     PaginatedOrders,
+    DishCreateInput,
+    DishUpdateInput,
+    OrderStatus,
 } from "./repository.js";
 
 // --- Category ---
@@ -58,7 +61,6 @@ export class AllergenRepositoryPrisma implements AllergenRepository {
     };
 }
 
-// --- Dish ---
 /** Implémentation Prisma du repository des plats */
 export class DishRepositoryPrisma implements DishRepository {
     constructor(private prisma: PrismaClient) {}
@@ -160,6 +162,185 @@ export class DishRepositoryPrisma implements DishRepository {
             })),
         };
     };
+
+    /** Crée un nouveau plat (admin) */
+    create = async (data: DishCreateInput): Promise<Dish> => {
+        // Vérifier que la catégorie existe
+        const category = await this.prisma.category.findUnique({
+            where: { id: data.categoryId },
+        });
+        if (!category) {
+            const err = new Error("Catégorie inexistante") as Error & { code: string };
+            err.code = "INVALID_REFERENCE";
+            throw err;
+        }
+
+        // Vérifier que tous les allergènes existent
+        if (data.allergens && data.allergens.length > 0) {
+            const allergens = await this.prisma.allergen.findMany({
+                where: { code: { in: data.allergens } },
+            });
+            if (allergens.length !== data.allergens.length) {
+                const err = new Error("Allergène inexistant") as Error & { code: string };
+                err.code = "INVALID_REFERENCE";
+                throw err;
+            }
+        }
+
+        try {
+            const dish = await this.prisma.dish.create({
+                data: {
+                    name: data.name,
+                    description: data.description,
+                    priceCents: data.priceCents,
+                    available: data.available ?? true,
+                    stock: data.stock ?? null,
+                    imageUrl: data.imageUrl ?? null,
+                    categoryId: data.categoryId,
+                    allergens: {
+                        create: data.allergens.map((code: string) => ({
+                            allergen: { connect: { code } },
+                        })),
+                    },
+                },
+                include: {
+                    category: true,
+                    allergens: { include: { allergen: true } },
+                },
+            });
+
+            return this.mapDish(dish);
+        } catch (error: any) {
+            // Gestion erreur Prisma unique constraint (P2002) sur le nom
+            if (error.code === "P2002" && error.meta?.target?.includes("name")) {
+                const err = new Error("Nom déjà pris") as Error & { code: string };
+                err.code = "CONFLICT";
+                throw err;
+            }
+            throw error;
+        }
+    };
+
+    private mapDish = (d: any): Dish => ({
+        id: d.id,
+        name: d.name,
+        description: d.description,
+        priceCents: d.priceCents,
+        available: d.available,
+        stock: d.stock,
+        imageUrl: d.imageUrl,
+        category: { id: d.category.id, name: d.category.name },
+        allergens: d.allergens.map((da: any) => ({
+            code: da.allergen.code,
+            label: da.allergen.label,
+        })),
+    });
+
+    /** Met à jour un plat (admin) */
+    update = async (id: number, data: DishUpdateInput): Promise<Dish | null> => {
+        // Vérifier que le plat existe
+        const existing = await this.prisma.dish.findUnique({
+            where: { id },
+            include: { category: true, allergens: { include: { allergen: true } } },
+        });
+        if (!existing) {
+            return null;
+        }
+
+        // Vérifier catégorie si fournie
+        if (data.categoryId !== undefined) {
+            const category = await this.prisma.category.findUnique({
+                where: { id: data.categoryId },
+            });
+            if (!category) {
+                const err = new Error("Catégorie inexistante") as Error & { code: string };
+                err.code = "INVALID_REFERENCE";
+                throw err;
+            }
+        }
+
+        // Vérifier allergènes si fournis
+        if (data.allergens !== undefined && data.allergens.length > 0) {
+            const allergens = await this.prisma.allergen.findMany({
+                where: { code: { in: data.allergens } },
+            });
+            if (allergens.length !== data.allergens.length) {
+                const err = new Error("Allergène inexistant") as Error & { code: string };
+                err.code = "INVALID_REFERENCE";
+                throw err;
+            }
+        }
+
+        // Construire les données de mise à jour
+        const updateData: any = {};
+        if (data.name !== undefined) updateData.name = data.name;
+        if (data.description !== undefined) updateData.description = data.description;
+        if (data.priceCents !== undefined) updateData.priceCents = data.priceCents;
+        if (data.available !== undefined) updateData.available = data.available;
+        if (data.stock !== undefined) updateData.stock = data.stock;
+        if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+        if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
+
+        // Gérer les allergènes séparément (remplacement complet)
+        if (data.allergens !== undefined) {
+            updateData.allergens = {
+                deleteMany: {},
+                create: data.allergens.map((code: string) => ({
+                    allergen: { connect: { code } },
+                })),
+            };
+        }
+
+        try {
+            const dish = await this.prisma.dish.update({
+                where: { id },
+                data: updateData,
+                include: {
+                    category: true,
+                    allergens: { include: { allergen: true } },
+                },
+            });
+
+            return this.mapDish(dish);
+        } catch (error: any) {
+            // Gestion erreur Prisma unique constraint (P2002) sur le nom
+            if (error.code === "P2002" && error.meta?.target?.includes("name")) {
+                const err = new Error("Nom déjà pris") as Error & { code: string };
+                err.code = "CONFLICT";
+                throw err;
+            }
+            throw error;
+        }
+    };
+
+    /** Supprime un plat (admin) — échoue si le plat a des OrderItem */
+    delete = async (id: number): Promise<{ success: boolean; reason?: string }> => {
+        // Vérifier que le plat existe
+        const existing = await this.prisma.dish.findUnique({
+            where: { id },
+        });
+        if (!existing) {
+            return { success: false, reason: "NOT_FOUND" };
+        }
+
+        // Vérifier s'il y a des OrderItem liés à ce plat
+        const orderItems = await this.prisma.orderItem.count({
+            where: { dishId: id },
+        });
+        if (orderItems > 0) {
+            return { success: false, reason: "HAS_ORDERS" };
+        }
+
+        // Supprimer les relations allergènes puis le plat
+        await this.prisma.dishDishAllergen.deleteMany({
+            where: { dishId: id },
+        });
+        await this.prisma.dish.delete({
+            where: { id },
+        });
+
+        return { success: true };
+    };
 }
 
 // --- Order ---
@@ -232,7 +413,79 @@ export class OrderRepositoryPrisma implements OrderRepository {
             },
         });
 
-        return this.mapOrder(order);
+return this.mapOrder(order);
+    };
+
+    /** Décrémente le stock des plats commandés */
+    decrementStock = async (items: { dishId: number; quantity: number }[]): Promise<void> => {
+        await this.prisma.$transaction(
+            items.map((item) =>
+                this.prisma.dish.update({
+                    where: { id: item.dishId },
+                    data: {
+                        stock: {
+                            decrement: item.quantity,
+                        },
+                    },
+                })
+            )
+        );
+    };
+
+    /** Restaure le stock des plats (pour annulation) */
+    restoreStock = async (items: { dishId: number; quantity: number }[]): Promise<void> => {
+        await this.prisma.$transaction(
+            items.map((item) =>
+                this.prisma.dish.update({
+                    where: { id: item.dishId },
+                    data: {
+                        stock: {
+                            increment: item.quantity,
+                        },
+                    },
+                })
+            )
+        );
+    }
+
+    /** Récupère plusieurs plats par leurs IDs (pour vérification stock) */
+    findDishesByIds = async (ids: number[]): Promise<{ id: number; available: boolean; stock: number | null }[]> => {
+        const dishes = await this.prisma.dish.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, available: true, stock: true },
+        });
+        return dishes;
+    };
+
+    /**
+     * Met à jour le statut d'une commande (cuisine/admin/client annulation)
+     * Vérifie les droits (client = ses commandes, staff = toutes)
+     */
+    updateStatus = async (
+        id: number,
+        status: OrderStatus,
+        userId: number,
+        isStaff: boolean
+    ): Promise<Order | null> => {
+        const order = await this.prisma.order.findUnique({
+            where: { id },
+            include: { user: true },
+        });
+        if (!order) return null;
+        // Client ne peut modifier que SES commandes (annulation)
+        // Staff peut tout modifier
+        if (!isStaff && order.userId !== userId) return null;
+
+        const updatedOrder = await this.prisma.order.update({
+            where: { id },
+            data: { status, updatedAt: new Date() },
+            include: {
+                items: { include: { dish: true } },
+                user: true,
+            },
+        });
+
+        return this.mapOrder(updatedOrder);
     };
 
     /**

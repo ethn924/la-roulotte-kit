@@ -28,6 +28,35 @@ const orderCreateSchema = z.object({
     note: z.string().max(200, "note max 200 caractères").optional(),
 }).strict();
 
+// Schéma Zod pour mise à jour statut commande (cuisine/admin/client annulation)
+const orderStatusSchema = z.object({
+    status: z.enum(["RECEIVED", "PREPARING", "READY", "PICKED_UP", "CANCELLED"]),
+}).strict();
+
+// Schéma Zod pour création plat (admin)
+const dishCreateSchema = z.object({
+    name: z.string().min(1).max(100),
+    description: z.string().max(500).optional().default(""),
+    priceCents: z.number().int().positive(),
+    available: z.boolean().default(true),
+    stock: z.number().int().nonnegative().nullable().optional(),
+    imageUrl: z.string().url().nullable().optional(),
+    categoryId: z.number().int().positive(),
+    allergens: z.array(z.string()).default([]),
+}).strict();
+
+// Schéma Zod pour mise à jour plat (admin) — tous les champs optionnels
+const dishUpdateSchema = z.object({
+    name: z.string().min(1).max(100).optional(),
+    description: z.string().max(500).optional(),
+    priceCents: z.number().int().positive().optional(),
+    available: z.boolean().optional(),
+    stock: z.number().int().nonnegative().nullable().optional(),
+    imageUrl: z.string().url().nullable().optional(),
+    categoryId: z.number().int().positive().optional(),
+    allergens: z.array(z.string()).optional(),
+}).strict();
+
 /** Controller pour les catégories */
 export class CategoryController {
     constructor(private service: CategoryService) {}
@@ -186,6 +215,247 @@ export class DishController {
                 error: {
                     code: "INTERNAL_ERROR",
                     message: "Erreur lors de la récupération du plat",
+                },
+            });
+        }
+    }
+
+    /**
+     * POST /dishes — Crée un nouveau plat (admin)
+     * Auth requise + staff, validation Zod stricte
+     */
+    async create(req: Request, res: Response): Promise<void> {
+        try {
+            const user = (req as any).user;
+            if (!user) {
+                res.status(401).json({
+                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
+                });
+                return;
+            }
+
+            const parseResult = dishCreateSchema.safeParse(req.body);
+            if (!parseResult.success) {
+                const details = parseResult.error.issues.map((issue) => ({
+                    path: issue.path.join("."),
+                    message: issue.message,
+                }));
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: "Données invalides",
+                        details,
+                    },
+                });
+                return;
+            }
+
+            const dish = await this.service.create(parseResult.data);
+
+            res.status(201).location(`/dishes/${dish.id}`).json(dish);
+        } catch (error: any) {
+            // Gestion erreur Prisma unique constraint (P2002) - attrapée dans le repository et re-throw avec code CONFLICT
+            const errCode = error?.code;
+            const errMessage = error?.message?.toLowerCase() ?? "";
+            if (errCode === "CONFLICT" || errMessage.includes("nom déjà pris") || errMessage.includes("unique") || errMessage.includes("p2002")) {
+                res.status(409).json({
+                    error: { code: "CONFLICT", message: "Nom déjà pris" },
+                });
+                return;
+            }
+            // Fallback: détection directe erreur Prisma P2002
+            const isPrismaUniqueError = 
+                error?.code === "P2002" || 
+                error?.name === "PrismaClientKnownRequestError" ||
+                (error?.meta && error.meta.code === "P2002");
+            const targetsName = error?.meta?.target?.includes("name") ?? false;
+            if (isPrismaUniqueError && targetsName) {
+                res.status(409).json({
+                    error: { code: "CONFLICT", message: "Nom déjà pris" },
+                });
+                return;
+            }
+            if (error.code === "VALIDATION_ERROR") {
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: error.message,
+                        details: error.details,
+                    },
+                });
+                return;
+            }
+            if (error.code === "INVALID_REFERENCE") {
+                res.status(422).json({
+                    error: { code: "INVALID_REFERENCE", message: error.message },
+                });
+                return;
+            }
+            console.error("Erreur création plat:", error);
+            res.status(500).json({
+                error: {
+                    code: "INTERNAL_ERROR",
+                    message: "Erreur lors de la création du plat",
+                },
+            });
+        }
+    }
+
+    /**
+     * PATCH /dishes/:id — Met à jour un plat (admin)
+     * Auth requise + staff, validation Zod stricte
+     */
+    async update(req: Request, res: Response): Promise<void> {
+        try {
+            const user = (req as any).user;
+            if (!user) {
+                res.status(401).json({
+                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
+                });
+                return;
+            }
+
+            const id = Number(req.params.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                res.status(400).json({
+                    error: { code: "VALIDATION_ERROR", message: "ID invalide" },
+                });
+                return;
+            }
+
+            const parseResult = dishUpdateSchema.safeParse(req.body);
+            if (!parseResult.success) {
+                const details = parseResult.error.issues.map((issue) => ({
+                    path: issue.path.join("."),
+                    message: issue.message,
+                }));
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: "Données invalides",
+                        details,
+                    },
+                });
+                return;
+            }
+
+            // Vérifier qu'au moins un champ est fourni
+            if (Object.keys(parseResult.data).length === 0) {
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: "Corps vide",
+                    },
+                });
+                return;
+            }
+
+            const dish = await this.service.update(id, parseResult.data);
+            if (!dish) {
+                res.status(404).json({
+                    error: { code: "NOT_FOUND", message: "Plat non trouvé" },
+                });
+                return;
+            }
+
+            res.status(200).json(dish);
+        } catch (error: any) {
+            // Gestion erreur Prisma unique constraint (P2002) - attrapée dans le repository et re-throw avec code CONFLICT
+            const errCode = error?.code;
+            const errMessage = error?.message?.toLowerCase() ?? "";
+            if (errCode === "CONFLICT" || errMessage.includes("nom déjà pris") || errMessage.includes("unique") || errMessage.includes("p2002")) {
+                res.status(409).json({
+                    error: { code: "CONFLICT", message: "Nom déjà pris" },
+                });
+                return;
+            }
+            // Fallback: détection directe erreur Prisma P2002
+            const isPrismaUniqueError = 
+                error?.code === "P2002" || 
+                error?.name === "PrismaClientKnownRequestError" ||
+                (error?.meta && error.meta.code === "P2002");
+            const targetsName = error?.meta?.target?.includes("name") ?? false;
+            if (isPrismaUniqueError && targetsName) {
+                res.status(409).json({
+                    error: { code: "CONFLICT", message: "Nom déjà pris" },
+                });
+                return;
+            }
+            if (error.code === "VALIDATION_ERROR") {
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: error.message,
+                        details: error.details,
+                    },
+                });
+                return;
+            }
+            if (error.code === "INVALID_REFERENCE") {
+                res.status(422).json({
+                    error: { code: "INVALID_REFERENCE", message: error.message },
+                });
+                return;
+            }
+            console.error("Erreur mise à jour plat:", error);
+            res.status(500).json({
+                error: {
+                    code: "INTERNAL_ERROR",
+                    message: "Erreur lors de la mise à jour du plat",
+                },
+            });
+        }
+    }
+
+    /**
+     * DELETE /dishes/:id — Supprime un plat (admin)
+     * Auth requise + staff
+     */
+    async delete(req: Request, res: Response): Promise<void> {
+        try {
+            const user = (req as any).user;
+            if (!user) {
+                res.status(401).json({
+                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
+                });
+                return;
+            }
+
+            const id = Number(req.params.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                res.status(400).json({
+                    error: { code: "VALIDATION_ERROR", message: "ID invalide" },
+                });
+                return;
+            }
+
+            const result = await this.service.delete(id);
+            if (!result.success) {
+                if (result.reason === "NOT_FOUND") {
+                    res.status(404).json({
+                        error: { code: "NOT_FOUND", message: "Plat non trouvé" },
+                    });
+                    return;
+                }
+                if (result.reason === "HAS_ORDERS") {
+                    res.status(409).json({
+                        error: { code: "CONFLICT", message: "Impossible de supprimer : le plat a déjà été commandé" },
+                    });
+                    return;
+                }
+                res.status(500).json({
+                    error: { code: "INTERNAL_ERROR", message: "Erreur lors de la suppression" },
+                });
+                return;
+            }
+
+            res.status(204).send();
+        } catch (error: any) {
+            console.error("Erreur suppression plat:", error);
+            res.status(500).json({
+                error: {
+                    code: "INTERNAL_ERROR",
+                    message: "Erreur lors de la suppression du plat",
                 },
             });
         }
@@ -390,6 +660,106 @@ export class OrderController {
                 error: {
                     code: "INTERNAL_ERROR",
                     message: "Erreur lors de la récupération de la commande",
+                },
+            });
+        }
+    }
+
+    /**
+     * PATCH /orders/:id/status — Change le statut d'une commande (cuisine/admin/client annulation)
+     * Auth requise, validation Zod, transitions autorisées
+     */
+    async updateStatus(req: Request, res: Response): Promise<void> {
+        try {
+            const user = (req as any).user;
+            if (!user) {
+                res.status(401).json({
+                    error: { code: "UNAUTHORIZED", message: "Non authentifié" },
+                });
+                return;
+            }
+
+            const idParam = req.params.id;
+            const idStr = Array.isArray(idParam) ? idParam[0] : idParam;
+            const id = typeof idStr === "string" ? parseInt(idStr, 10) : NaN;
+            if (isNaN(id) || id < 1) {
+                res.status(400).json({
+                    error: { code: "VALIDATION_ERROR", message: "ID invalide" },
+                });
+                return;
+            }
+
+            // Validation Zod du body
+            const parseResult = orderStatusSchema.safeParse(req.body);
+            if (!parseResult.success) {
+                const details = parseResult.error.issues.map((issue) => ({
+                    path: issue.path.join("."),
+                    message: issue.message,
+                }));
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: "Données invalides",
+                        details,
+                    },
+                });
+                return;
+            }
+
+            const { status } = parseResult.data;
+
+            const order = await this.service.updateStatus(
+                id,
+                status,
+                user.id,
+                user.role !== "CUSTOMER"
+            );
+
+            if (!order) {
+                res.status(404).json({
+                    error: { code: "NOT_FOUND", message: "Commande non trouvée" },
+                });
+                return;
+            }
+
+            res.status(200).json(order);
+        } catch (error: any) {
+            if (error.code === "NOT_FOUND") {
+                res.status(404).json({
+                    error: { code: "NOT_FOUND", message: error.message },
+                });
+                return;
+            }
+            if (error.code === "INVALID_TRANSITION") {
+                res.status(409).json({
+                    error: {
+                        code: "INVALID_TRANSITION",
+                        message: error.message,
+                    },
+                });
+                return;
+            }
+            if (error.code === "FORBIDDEN") {
+                res.status(403).json({
+                    error: { code: "FORBIDDEN", message: error.message },
+                });
+                return;
+            }
+            if (error.code === "VALIDATION_ERROR") {
+                res.status(400).json({
+                    error: {
+                        code: "VALIDATION_ERROR",
+                        message: error.message,
+                        details: error.details,
+                    },
+                });
+                return;
+            }
+            console.error("Erreur mise à jour statut:", error);
+            res.status(500).json({
+                error: {
+                    code: "INTERNAL_ERROR",
+                    message: "Erreur lors de la mise à jour du statut",
                 },
             });
         }

@@ -14,6 +14,17 @@ const menuRouter = Router();
 /** Middleware d'authentification pour les routes protégées */
 const authMiddleware = (req: any, res: any, next: any) => container.auth.requireAuth(req, res, next);
 
+/** Middleware pour vérifier que l'utilisateur est admin (pas CUSTOMER ni STAFF) */
+const requireAdmin = (req: any, res: any, next: any) => {
+    if (req.user?.role !== "ADMIN") {
+        res.status(403).json({
+            error: { code: "FORBIDDEN", message: "Accès réservé aux administrateurs" }
+        });
+        return;
+    }
+    next();
+};
+
 // --- Routes publiques ---
 
 /** GET /categories — Liste toutes les catégories du menu */
@@ -38,5 +49,19 @@ menuRouter.get("/orders", authMiddleware, (req, res) => container.orderControlle
 
 /** GET /orders/:id — Détail d'une commande (client = ses commandes, staff = toutes) */
 menuRouter.get("/orders/:id", authMiddleware, (req, res) => container.orderController.getById(req, res));
+
+/** PATCH /orders/:id/status — Change le statut d'une commande (cuisine/admin/client annulation) */
+menuRouter.patch("/orders/:id/status", authMiddleware, (req, res) => container.orderController.updateStatus(req, res));
+
+// --- Routes admin (admin uniquement) ---
+
+/** POST /dishes — Crée un nouveau plat */
+menuRouter.post("/dishes", authMiddleware, requireAdmin, (req, res) => container.dishController.create(req, res));
+
+/** PATCH /dishes/:id — Met à jour un plat (admin) */
+menuRouter.patch("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.update(req, res));
+
+/** DELETE /dishes/:id — Supprime un plat (admin) */
+menuRouter.delete("/dishes/:id", authMiddleware, requireAdmin, (req, res) => container.dishController.delete(req, res));
 
 export { menuRouter };
