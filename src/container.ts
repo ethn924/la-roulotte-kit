@@ -1,15 +1,4 @@
-/*
- Fichier container — Composition Root
- Endroit unique pour créer le PrismaClient et l'injecter partout
- Assemble et instancie tout ce dont l'app a besoin : 1 seule fois au démarrage
-
- Responsabilités :
-  - Valider la configuration (env vars)
-  - Créer les singletons (PrismaClient)
-  - Instancier Repositories, Services, Controllers
-  - Gérer les dépendances (injection)
-  - Exporter un objet `container` importé par tout le reste de l'app
-*/
+// Câblage (Composition Root) : crée Prisma, puis relie Repositories -> Services -> Controllers -> menuRouter pour app.ts et routes.ts.
 
 import { createAuth } from "./fourni/auth/index.js";
 import { PrismaClient } from "./generated/prisma/client.js";

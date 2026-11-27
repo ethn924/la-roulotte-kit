@@ -1,11 +1,4 @@
-// ============================================
-// COUCHE HTTP — CONTROLLERS
-// ============================================
-// Reçoit (req, res) Express, appelle le Service
-// Extrait params/query/body, gère erreurs HTTP (400, 404, etc.)
-// Renvoie JSON au format contrat (DTO sortie)
-// Format erreur : { error: { code, message, details? } }
-// ============================================
+// Controllers HTTP (appelés par menu/routes.ts) : valident req.body/params/query avec Zod, appellent service.ts et renvoient le JSON.
 
 import { Response, Request } from "express";
 import { z } from "zod";

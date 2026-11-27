@@ -1,4 +1,4 @@
-/** Repository utilisateur — implémente AuthUserStore pour le module auth fourni */
+// Repository utilisateur (branché dans container.ts pour le module auth fourni) : lit et crée les comptes dans Prisma.
 import { PrismaClient } from "../generated/prisma/client.js";
 import { AuthUserStore, StoredUser } from "../fourni/auth/auth.js";
 import { Role } from "../fourni/auth/crypto.js";

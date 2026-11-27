@@ -1,10 +1,4 @@
-// ============================================
-// COUCHE DONNÉES — CONTRAT (Interface)
-// ============================================
-// Définit les interfaces et types pour Allergen, Dish, Order
-// AUCUNE logique Prisma ici — juste le contrat
-// L'implémentation Prisma est dans repository.prisma.ts
-// ============================================
+// Contrat de données (utilisé par service.ts) : définit les types et interfaces que repository.prisma.ts doit implémenter.
 
 /** Catégorie de plats (ex: Burgers, Accompagnements) */
 export type Category = {
@@ -125,6 +119,7 @@ export type OrderItem = {
     quantity: number;
     unitPriceCents: number;   // prix unitaire en centimes
     lineTotalCents: number;   // prix total de la ligne (quantité × prix unitaire)
+    dish?: { stock: number | null };
 };
 
 /** Client simplifié pour inclusion dans une commande */

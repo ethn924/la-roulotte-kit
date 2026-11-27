@@ -1,14 +1,4 @@
-// ============================================
-// POINT D'ENTRÉE APP — CRÉATION EXPRESS
-// ============================================
-// 1. Crée l'app Express
-// 2. installSecurity() EN PREMIER (Helmet, CORS, body limit)
-// 3. Monte /auth (module fourni)
-// 4. Monte le router principal (routes.ts)
-// 5. authErrorHandler() juste AVANT ton errorHandler perso
-// 6. Démarre le serveur sur le port configuré
-// 7. Export default app pour les tests
-// ============================================
+// Point d'entrée Express : configure la sécurité, monte /auth et routes.ts, gère les erreurs globales et lance le serveur.
 
 import "dotenv/config";
 import { container } from "./container.js";
@@ -18,23 +8,13 @@ import { router } from "./routes.js";
 
 const app = express();
 
-/** 1. Sécurité : Helmet, CORS, limite body, rate-limit */
 installSecurity(app, { corsOrigin: container.config.corsOrigin });
-
-/** 2. Routes d'authentification fournies : /auth/register, /auth/login, /auth/me */
 app.use("/auth", container.auth.router);
-
-/** 3. Routes métier : /categories, /allergens, /dishes, /orders */
 app.use(router);
 
-/** 4. Handler d'erreurs du module auth (convertit ses erreurs en JSON) */
+// authErrorHandler doit être placé avant notre handler global
 app.use(authErrorHandler);
 
-/**
- * 5. Error handler global — dernier middleware
- * Formate toute erreur en { error: { code, message } }
- * Status par défaut: 500, Code par défaut: INTERNAL_ERROR
- */
 app.use((err: Error & { status?: number; code?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error("Erreur non gérée:", err);
     let status: number;

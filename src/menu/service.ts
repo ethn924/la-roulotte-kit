@@ -1,10 +1,4 @@
-// ============================================
-// LOGIQUE MÉTIER — SERVICES
-// ============================================
-// Contient la logique métier pure (tri, filtres, règles)
-// NE connaît NI Express (req/res) NI Prisma
-// Reçoit les Repositories via constructeur (injection)
-// ============================================
+// Services métier (appelés par controller.ts) : appliquent les règles (tri, prix, transitions) et délèguent la BDD à repository.ts.
 
 import {
     CategoryRepository,
@@ -331,7 +325,7 @@ export class OrderService {
             }
         }
 
-        // Délégation au repository
+        // Règles validées : on passe le relais au repository pour mettre à jour la BDD (Prisma)
         return this.orderRepo.updateStatus(id, newStatus, userId, isStaff);
     }
 }
