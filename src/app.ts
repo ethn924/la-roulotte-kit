@@ -40,13 +40,13 @@ app.use((err: Error & { status?: number; code?: string }, _req: express.Request,
     });
 });
 
-/** Démarrage du serveur HTTP */
-let PORT = container.config.PORT;
-if (PORT === undefined) {
-    PORT = 3000;
-}
-app.listen(PORT, () => {
-    console.log(`API démarrée sur http://localhost:${PORT}`);
-});
+// Le démarrage du serveur HTTP est géré par server.ts (pas ici).
+// let PORT = container.config.PORT;
+// if (PORT === undefined) {
+//     PORT = 3000;
+// }
+// app.listen(PORT, () => {
+//     console.log(`API démarrée sur http://localhost:${PORT}`);
+// });
 
 export default app;
