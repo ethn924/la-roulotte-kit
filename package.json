@@ -16,7 +16,7 @@
     "dev": "tsx watch src/app.ts",
     "test": "vitest run",
     "typecheck": "tsc",
-    "front": "node front/serve.mjs",
+    "front": "cross-env PORT=5173 node front/serve.mjs",
     "paiement": "node pay-sim/server.mjs",
     "recette:1": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs",
     "recette:2": "node --test --test-concurrency=1 --test-reporter=spec recette/palier-1.test.mjs recette/palier-2.test.mjs",
@@ -47,7 +47,8 @@
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "cross-env": "^7.0.3"
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true,
